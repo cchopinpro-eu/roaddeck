@@ -1,0 +1,154 @@
+# RoadDeck
+
+**Écran de bord et GPS pour Euro Truck Simulator 2, sur votre téléphone ou votre tablette.**
+
+RoadDeck affiche sur un appareil du réseau local (et, en option, sur l'écran GPS de la cabine) la vitesse, la
+mission, le carburant, une **carte complète générée à partir de votre jeu** (DLC et mods de carte compris) et un
+**GPS avec guidage vocal en français**. C'est un logiciel libre (GPL-3.0), non affilié à SCS Software.
+
+**Présentation et téléchargement : [roaddeck.digi-nord.eu](https://roaddeck.digi-nord.eu)** ·
+[dernière version](https://github.com/cchopinpro-eu/roaddeck/releases/latest)
+
+> **English summary.** RoadDeck is a free (GPL-3.0) companion dashboard for Euro Truck Simulator 2: speed, job,
+> fuel, a full map generated locally from *your* game files (DLCs and active map mods, e.g. ProMods or standalone
+> maps) and turn-by-turn GPS with French voice guidance, shown on any phone or tablet of your local network, and
+> optionally on the in-cab GPS screen. Windows 10/11 64-bit, single player only (no TruckersMP), the in-game screen
+> needs DirectX 11. Download the `RoadDeck-x.y.z-win64.zip` from the Releases page, unzip it, run `Installer.bat`,
+> then launch "RoadDeck" and scan the QR code with your phone. The UI and docs are in French; issues and pull
+> requests in English are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/technique.md](docs/technique.md).
+
+| Tableau de bord | Navigation | Écran GPS en jeu |
+|---|---|---|
+| ![Tableau de bord](docs/img/accueil.png) | ![Navigation](docs/img/navigation.png) | ![Écran GPS de la cabine](docs/img/ecran-cabine.png) |
+
+| Sur le téléphone | Sur une tablette | Carte et mods |
+|---|---|---|
+| ![Téléphone](docs/img/telephone.png) | ![Tablette](docs/img/tablette.png) | ![Page Carte et mods](docs/img/carte-mods.png) |
+
+## Fonctions
+
+- **Tableau de bord** : vitesse, limitation, rapport, régulateur, carburant et autonomie, état du camion,
+  mission (départ, arrivée, cargaison, délai), temps de jeu et repos.
+- **Carte** de toute l'Europe du jeu, générée sur votre PC à partir des fichiers du jeu (lus, jamais modifiés),
+  avec les DLC installés et les mods de carte actifs ; une carte autonome devient un monde séparé, reconnu tout seul.
+- **GPS** : itinéraire vers la livraison ou une destination choisie, annonces de manœuvres (sorties, ronds-points,
+  voies), voix française de qualité (Piper, téléchargée au premier besoin) ou voix du téléphone.
+- **Écran GPS en jeu** (facultatif) : la carte RoadDeck affichée sur l'écran de navigation de la cabine.
+- **Radio** et quelques réglages d'affichage ; mode **Démo** quand le jeu n'est pas lancé.
+
+## Ce qu'il faut
+
+- Windows 10 ou 11, 64 bits.
+- Euro Truck Simulator 2 récent (1.62 ou plus), version Steam ou autre, **en solo**.
+- Un téléphone ou une tablette sur le **même réseau Wi-Fi** que le PC, avec un navigateur récent (Chrome, Safari, Firefox).
+- Rien d'autre : le paquet contient son propre Node.js et son outil de carte.
+
+## Installation pas à pas
+
+1. **Téléchargez** `RoadDeck-x.y.z-win64.zip` dans la page *Releases* du dépôt (vérifiez si vous le souhaitez
+   l'empreinte SHA-256 publiée à côté).
+2. **Décompressez** le zip (clic droit, *Extraire tout*). Ne lancez rien depuis l'intérieur du zip.
+3. **Fermez le jeu**, puis double-cliquez sur **`Installer.bat`**. L'assistant :
+   - trouve le jeu (bibliothèques Steam, journal du jeu, emplacements courants ; sinon il demande son dossier) ;
+   - copie RoadDeck dans `%LOCALAPPDATA%\Programs\RoadDeck` ;
+   - copie les plugins dans `<jeu>\bin\win_x64\plugins` et le mod `RoadDeck_Screen.scs` dans
+     `Documents\Euro Truck Simulator 2\mod` ;
+   - crée le raccourci **RoadDeck** (bureau et menu Démarrer) ;
+   - propose d'ouvrir le pare-feu (ports TCP 8080 et 8443, réseau privé seulement) et de télécharger la voix
+     française (environ 90 Mo).
+4. **Lancez RoadDeck** (raccourci). Au premier lancement, la carte est générée à partir des fichiers du jeu :
+   une à deux minutes, l'avancement s'affiche dans l'appli et sur la page **Carte et mods**.
+5. **Sur le téléphone** : scannez le QR code de la page qui s'ouvre sur le PC, ou tapez l'adresse affichée
+   (`https://<IP du PC>:8443/`). Acceptez l'avertissement du certificat (il est créé par RoadDeck sur votre PC) :
+   en HTTPS, l'écran du téléphone reste allumé. L'adresse `http://<IP du PC>:8080/` marche aussi.
+6. **Dans le jeu** : au premier lancement, acceptez le message sur les « fonctions avancées du SDK ». Pour l'écran
+   GPS de la cabine, activez **RoadDeck Screen** dans le gestionnaire de mods du profil.
+
+Installation sans questions : `powershell -ExecutionPolicy Bypass -File install.ps1 -Silencieux -PareFeu oui -Voix oui`
+(autres options en tête de `packaging/install.ps1`).
+
+### Depuis les sources
+
+Pour développer : Node.js 20 ou plus, et pour la carte le SDK .NET 10 ; pour les plugins, Visual Studio Build Tools
+(C++). Voir [docs/technique.md](docs/technique.md) (`start.bat`, `plugin\build.bat`, `server\tools\build-map.js`) et
+`tools/release.ps1` pour fabriquer le paquet.
+
+## Mods de carte
+
+RoadDeck lit la liste des mods actifs du **dernier profil chargé** (dans le journal du jeu, `game.log.txt`) :
+
+- les mods qui **étendent la carte d'Europe** (ProMods, Road Connection…) sont fusionnés avec elle ;
+- une **carte autonome** (ex. *Paris Suburbs / Île-de-France*) devient un monde séparé ;
+- les autres mods (camions, sons, trafic…) sont ignorés.
+
+Après un changement de mods : lancez le jeu une fois avec le profil, puis relancez RoadDeck, qui régénère la carte
+(il compare une empreinte des archives du jeu et des mods). La page **Carte et mods** (`http://localhost:8080/carte.html`)
+montre ce qui a été détecté, permet de choisir les mods à la main ou d'indiquer le dossier du jeu.
+
+## Compatibilité et limites
+
+- **Solo uniquement.** TruckersMP n'est pas pris en charge (son règlement encadre les logiciels tiers) ;
+  le multijoueur Convoy n'est pas testé.
+- **Écran GPS en jeu : DirectX 11 seulement** (réglage par défaut du jeu). Avec DirectX 12, Vulkan ou OpenGL,
+  le reste de RoadDeck fonctionne, mais pas l'écran de la cabine.
+- **Windows seulement** (le jeu et les plugins sont Windows 64 bits). Le téléphone peut être Android ou iPhone.
+- **American Truck Simulator** : non pris en charge pour l'instant.
+- **Mods de carte protégés** : certaines grandes cartes chiffrent leurs archives ; elles sont alors ignorées
+  (signalé sur la page Carte et mods). ProMods n'a pas encore été testé.
+- **Réseau local sans mot de passe** : l'appli n'a pas d'authentification ; ne l'exposez pas sur Internet
+  (voir [SECURITY.md](SECURITY.md)).
+- Sans carte générée (jeu introuvable), RoadDeck se replie sur le graphe d'[idf-map.fr](https://idf-map.fr) pour
+  la carte Île-de-France, téléchargé au besoin.
+- Interface en français.
+
+## FAQ
+
+**Le téléphone n'arrive pas à se connecter.**
+Vérifiez qu'il est sur le même Wi-Fi que le PC (pas en 4G, pas sur un réseau « invité »). Relancez `Installer.bat`
+et acceptez la règle de pare-feu (depuis les sources : `firewall.bat` en administrateur). Le réseau Windows doit
+être en profil « Privé ».
+
+**Le navigateur dit que la connexion n'est pas privée.**
+C'est normal : le certificat HTTPS est créé par RoadDeck sur votre PC, pas par une autorité publique. Touchez
+« Paramètres avancés » puis « Continuer vers le site ». Le navigateur s'en souvient.
+
+**L'appli reste en « Démo ».**
+Le plugin ne transmet pas : vérifiez que le jeu a été lancé après l'installation, que vous avez accepté le message
+du SDK, et que `roaddeck_telemetry.dll` est bien dans `<jeu>\bin\win_x64\plugins`.
+
+**La carte ne correspond pas à mes mods.**
+Lancez le jeu une fois avec le profil voulu (RoadDeck lit le journal de la dernière session), puis cliquez
+« Vérifier » sur la page Carte et mods. Sinon, cochez « Choisir moi-même les mods de carte ».
+
+**L'écran GPS de la cabine reste noir ou montre la carte du jeu.**
+Activez *RoadDeck Screen* dans le gestionnaire de mods, utilisez DirectX 11 et gardez RoadDeck lancé.
+
+**Pas de voix.**
+Installez la voix depuis la page Carte et mods (bouton « Installer la voix »), ou choisissez la voix du téléphone dans
+les réglages. La voix Piper est téléchargée depuis ses dépôts officiels (voir [THIRD_PARTY.md](THIRD_PARTY.md)).
+
+**Est-ce que RoadDeck modifie le jeu ?**
+Non. Il lit les archives du jeu et des mods sans les modifier ; il ajoute seulement deux plugins (DLL) et un mod
+facultatif, retirés par la désinstallation.
+
+## Désinstallation
+
+Lancez **`Desinstaller.bat`** (dans le dossier décompressé ou dans `%LOCALAPPDATA%\Programs\RoadDeck`). Il retire les
+plugins du jeu, le mod RoadDeck Screen, les raccourcis et les règles de pare-feu, puis demande s'il faut aussi
+supprimer les données (carte générée, réglages, voix téléchargée, dans `%LOCALAPPDATA%\RoadDeck`). Rien d'autre
+n'est modifié sur le PC.
+
+## Contribuer
+
+Les signalements et propositions sont bienvenus : voir [CONTRIBUTING.md](CONTRIBUTING.md) et le
+[code de conduite](CODE_OF_CONDUCT.md). Les failles de sécurité se signalent en privé ([SECURITY.md](SECURITY.md)).
+Documentation pour les contributeurs : [docs/technique.md](docs/technique.md), [docs/format-carte.md](docs/format-carte.md).
+
+## Licence
+
+RoadDeck est distribué sous **GPL-3.0-or-later** ([LICENSE](LICENSE)). Les composants tiers gardent leur licence :
+voir [THIRD_PARTY.md](THIRD_PARTY.md). Aucun fichier du jeu ni d'un mod n'est distribué : la carte est générée sur
+le PC du joueur, à partir de sa propre copie du jeu.
+
+Euro Truck Simulator 2 et SCS Software sont des marques de SCS Software s.r.o. RoadDeck n'est ni affilié à SCS
+Software, ni approuvé par SCS Software.

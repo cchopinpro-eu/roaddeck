@@ -1,0 +1,28 @@
+name: Idée
+description: Proposer une amélioration ou une nouvelle fonction
+labels: ["idée"]
+body:
+  - type: textarea
+    id: besoin
+    attributes:
+      label: Le besoin
+      description: Quel problème cela résout-il pendant que vous jouez ?
+    validations:
+      required: true
+  - type: textarea
+    id: proposition
+    attributes:
+      label: Ce que vous proposez
+      description: Comment cela pourrait marcher (captures, croquis bienvenus).
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Autres pistes envisagées
+  - type: checkboxes
+    id: aide
+    attributes:
+      label: Contribution
+      options:
+        - label: Je peux proposer une pull request pour cette idée

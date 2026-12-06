@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0b0d">
+<title>RoadDeck · Carte et mods</title>
+<link rel="stylesheet" href="fonts/fonts.css">
+<style>
+  :root { --bg: #0a0b0d; --s1: #15181c; --s2: #1b1f24; --s3: #252a31; --hair: rgba(255,255,255,.07); --hair-2: rgba(255,255,255,.12);
+    --text: #f4f6f8; --muted: #a4acb7; --dim: #6b7380; --accent: #ff8a1e; --accent-hi: #ffa64a; --accent-ink: #1f1000; --ok: #30d158; --amber: #ffd60a; --red: #ff453a; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body { font-family: "Inter RD", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; -webkit-font-smoothing: antialiased;
+    padding: max(18px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 48px max(16px, env(safe-area-inset-left)); max-width: 900px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 4px; letter-spacing: -.03em; font-weight: 750; }
+  h2 { font-size: 17px; margin: 0 0 8px; font-weight: 700; }
+  a { color: var(--accent-hi); }
+  p, .muted { color: var(--muted); font-size: 14px; line-height: 1.5; }
+  .top { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; justify-content: space-between; margin-bottom: 14px; }
+  .card { background: var(--s1); border: 1px solid var(--hair); border-radius: 20px; padding: 16px; margin: 12px 0; }
+  .state { font-weight: 700; font-size: 18px; }
+  .state.ok { color: var(--ok); } .state.warn { color: var(--amber); } .state.err { color: var(--red); } .state.run { color: var(--accent-hi); }
+  .bar { height: 10px; background: var(--s3); border-radius: 6px; overflow: hidden; margin: 12px 0 6px; }
+  .bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .4s; }
+  button { font: inherit; color: var(--text); background: var(--s3); border: 1px solid var(--hair); border-radius: 13px; min-height: 44px; padding: 0 16px; font-weight: 650; cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 700; }
+  button[disabled] { opacity: .5; cursor: default; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+  input[type=text] { font: inherit; color: var(--text); background: var(--s2); border: 1px solid var(--hair-2); border-radius: 14px; min-height: 44px; padding: 0 12px; flex: 1; min-width: 240px; }
+  ul { margin: 6px 0; padding-left: 20px; } li { margin: 3px 0; font-size: 14px; }
+  .tag { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 8px; background: var(--s3); color: var(--muted); margin-left: 6px; }
+  pre { background: var(--s2); border-radius: 12px; padding: 10px; font-size: 12px; max-height: 260px; overflow: auto; white-space: pre-wrap; color: var(--muted); }
+  label.mod { display: flex; gap: 8px; align-items: center; font-size: 14px; padding: 4px 0; }
+  code { font-size: 13px; color: var(--muted); word-break: break-all; }
+</style>
+</head>
+<body>
+  <div class="top">
+    <div>
+      <h1>Carte et mods</h1>
+      <div class="muted">Carte et GPS générés sur ce PC à partir des fichiers du jeu installé (lecture seule)</div>
+    </div>
+    <a href="./"><button>Retour à RoadDeck</button></a>
+  </div>
+
+  <div class="card">
+    <div class="state" id="state">Chargement…</div>
+    <div class="muted" id="detail"></div>
+    <div class="bar" id="barbox" hidden><i id="bar"></i></div>
+    <div class="row">
+      <button class="primary" id="gen">Générer la carte</button>
+      <button id="check">Vérifier</button>
+      <button id="restart" hidden>Relancer RoadDeck</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Jeu</h2>
+    <div id="game" class="muted"></div>
+    <div class="row">
+      <input type="text" id="gamedir" placeholder="Dossier du jeu, ex. C:\Program Files (x86)\Steam\steamapps\common\Euro Truck Simulator 2">
+      <button id="savegame">Enregistrer</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Mondes générés</h2>
+    <div id="plan" class="muted"></div>
+  </div>
+
+  <div class="card">
+    <h2>Mods de carte</h2>
+    <p id="modsvia"></p>
+    <label class="mod"><input type="checkbox" id="manual"> Choisir moi-même les mods de carte (si la détection se trompe, ou si le jeu n’a pas encore été lancé avec ce profil)</label>
+    <div id="cands" hidden></div>
+    <div class="row" id="manualrow" hidden><button id="savemods">Enregistrer ce choix</button></div>
+  </div>
+
+  <div class="card">
+    <h2>Voix RoadDeck</h2>
+    <div id="voice" class="muted">…</div>
+    <div class="row"><button id="voiceinst" hidden>Installer la voix (≈ 90 Mo à télécharger)</button></div>
+  </div>
+
+  <details class="card"><summary>Journal de la génération</summary><pre id="log"></pre></details>
+
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
+let st = null, candsDrawn = false;
+
+const STATES = {
+  idle: ['En attente', ''], checking: ['Vérification des fichiers du jeu…', 'run'], needed: ['Carte à générer', 'warn'],
+  running: ['Génération de la carte…', 'run'], done: ['Carte prête', 'ok'], uptodate: ['Carte à jour', 'ok'],
+  nogame: ['Jeu introuvable', 'err'], error: ['Erreur', 'err'],
+};
+
+function draw(s) {
+  st = s;
+  const [label, cls] = STATES[s.state] || [s.state, ''];
+  $('state').textContent = label + (s.state === 'running' ? ` ${s.pct} %` : '');
+  $('state').className = 'state ' + cls;
+  $('detail').textContent = s.error || s.detail || (s.state === 'uptodate' ? 'Rien à faire : la carte correspond au jeu et aux mods actifs.' : '');
+  $('barbox').hidden = s.state !== 'running';
+  $('bar').style.width = (s.pct || 0) + '%';
+  $('gen').disabled = s.state === 'running' || s.state === 'checking';
+  $('gen').textContent = s.state === 'uptodate' || s.state === 'done' ? 'Régénérer la carte' : 'Générer la carte';
+  $('restart').hidden = !(s.restartPending && s.launcher);
+  if (s.game && s.game.dir) $('game').innerHTML = `Dossier : <code>${esc(s.game.dir)}</code> <span class="tag">${esc(s.game.via)}</span>`;
+  else $('game').innerHTML = 'Dossier du jeu introuvable. Indiquez-le ci-dessous (dossier qui contient <code>base.scs</code> et <code>def.scs</code>).';
+  if (document.activeElement !== $('gamedir')) $('gamedir').value = (s.config && s.config.gameDir) || '';
+  if (s.plan) {
+    $('plan').innerHTML = '<ul>' + s.plan.worlds.map((w) => `<li><b>${esc(w.name)}</b> <span class="tag">${esc(w.id)}</span>` +
+      (w.mods.length ? '<ul>' + w.mods.map((m) => `<li>${esc(m.name)} <span class="tag">${esc(m.role)}</span></li>`).join('') + '</ul>' : '') + '</li>').join('') + '</ul>' +
+      (s.plan.warnings.length ? '<p style="color:var(--amber)">' + s.plan.warnings.map(esc).join('<br>') + '</p>' : '') +
+      (s.plan.ignored.filter((m) => m.why !== 'pas de carte').length ? '<p>Ignorés : ' + s.plan.ignored.filter((m) => m.why !== 'pas de carte').map((m) => `${esc(m.name)} (${esc(m.why)})`).join(', ') + '</p>' : '');
+  } else $('plan').textContent = '—';
+  const a = s.active;
+  $('modsvia').innerHTML = a ? (a.via ? `Mods actifs lus dans <b>${esc(a.via)}</b>${a.profile ? ` (profil « ${esc(a.profile)} »)` : ''} : ${a.mods.length} mod(s), dont ceux de carte ci-dessus.` : 'Aucune liste de mods actifs trouvée.') +
+    ((a.notes || []).length ? '<br><small>' + a.notes.map(esc).join('<br>') + '</small>' : '') : '';
+  const manual = Array.isArray(s.config && s.config.mods);
+  if (!candsDrawn) {
+    $('manual').checked = manual;
+    const sel = new Set(manual ? s.config.mods : []);
+    $('cands').innerHTML = (s.candidates || []).map((c, i) => `<label class="mod"><input type="checkbox" data-f="${esc(c.file)}" ${sel.has(c.file) ? 'checked' : ''}> ${esc(c.name)}</label>`).join('') || '<p>Aucune archive de mod trouvée.</p>';
+    candsDrawn = !!s.candidates;
+  }
+  $('cands').hidden = $('manualrow').hidden = !$('manual').checked;
+  $('log').textContent = (s.log || []).join('\n');
+}
+
+async function refresh() {
+  try { draw(await fetch('/api/mapgen', { cache: 'no-store' }).then((r) => r.json())); } catch { $('state').textContent = 'Serveur RoadDeck injoignable (redémarrage ?)'; }
+  setTimeout(refresh, st && (st.state === 'running' || st.state === 'checking') ? 1000 : 4000);
+}
+async function voice() {
+  try {
+    const v = await fetch('/api/voices/install', { cache: 'no-store' }).then((r) => r.json());
+    $('voice').textContent = v.installed ? 'Installée : les annonces utilisent la Voix RoadDeck (Piper, voix Siwis, licence CC-BY 4.0).' :
+      v.state === 'running' ? 'Téléchargement de Piper et de la voix… ' + (v.log.slice(-1)[0] || '') :
+      v.state === 'error' ? 'Échec : ' + v.error : 'Non installée : les annonces utilisent la voix du navigateur.';
+    $('voiceinst').hidden = v.installed || v.state === 'running';
+    if (v.state === 'running') setTimeout(voice, 2000);
+  } catch {}
+}
+
+$('gen').onclick = async () => { const r = await post('/api/mapgen', { action: 'start', force: true }); if (r.error) alert(r.error); else draw(r); };
+$('check').onclick = async () => { $('state').textContent = 'Vérification…'; draw(await post('/api/mapgen', { action: 'check' })); };
+$('restart').onclick = async () => { const r = await post('/api/mapgen', { action: 'restart' }); if (r.ok === false) return alert(r.error); $('state').textContent = 'Relance…'; setTimeout(() => location.reload(), 6000); };
+$('savegame').onclick = async () => {
+  const r = await post('/api/mapgen', { action: 'config', gameDir: $('gamedir').value.trim() });
+  if (r.ok === false) alert(r.error); else draw(r);
+};
+$('manual').onchange = async () => {
+  $('cands').hidden = $('manualrow').hidden = !$('manual').checked;
+  if (!$('manual').checked) draw(await post('/api/mapgen', { action: 'config', mods: 'auto' }));
+};
+$('savemods').onclick = async () => {
+  const mods = [...document.querySelectorAll('#cands input:checked')].map((i) => i.dataset.f);
+  draw(await post('/api/mapgen', { action: 'config', mods }));
+};
+$('voiceinst').onclick = async () => { const r = await post('/api/voices/install', {}); if (r.error) alert(r.error); voice(); };
+refresh(); voice();
+</script>
+</body>
+</html>

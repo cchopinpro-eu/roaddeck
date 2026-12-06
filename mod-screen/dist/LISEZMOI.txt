@@ -1,0 +1,40 @@
+RoadDeck Screen {VERSION} : la carte et le guidage RoadDeck sur l'écran GPS de la cabine
+==========================================================================================
+
+Ce que ça fait
+--------------
+L'écran GPS de la cabine (ETS2 / ATS, camions SCS et la plupart des camions de mods) affiche la carte
+RoadDeck, l'itinéraire RoadDeck, la prochaine manœuvre (« 150 m, Tournez à droite · Paris »), la
+distance et la durée restantes. Les éléments que le jeu dessine lui-même sur l'écran (limitation de
+vitesse, heure...) restent affichés par-dessus.
+
+Ce qu'il faut
+-------------
+- Euro Truck Simulator 2 1.62 (ou American Truck Simulator 1.62), en DirectX 11 (réglage par défaut).
+- RoadDeck lancé sur le même PC (le serveur fournit l'image : http://127.0.0.1:8080/ingame/scene.txt).
+
+Installation
+------------
+1. Fermez le jeu.
+2. Double-cliquez sur Installer.bat (ATS : ouvrez PowerShell ici et lancez .\install.ps1 -Ats).
+   Il copie :
+     plugin\roaddeck_screen.dll  ->  <jeu>\bin\win_x64\plugins\
+     RoadDeck_Screen.scs         ->  Documents\Euro Truck Simulator 2\mod\
+   (abonnés Steam Workshop : .\install.ps1 -SansMod, le mod vient alors du Workshop)
+3. Dans le jeu : gestionnaire de mods, activez « RoadDeck Screen » et placez-le AU-DESSUS des mods
+   qui modifient le GPS. Au premier lancement, le jeu demande d'accepter les « fonctions avancées
+   du SDK » (plugins) : acceptez.
+4. Lancez RoadDeck, choisissez une destination sur le téléphone : l'écran GPS suit.
+
+Si l'écran GPS affiche « Le plugin roaddeck_screen.dll n'est pas installé » : le plugin manque ou le
+jeu tourne en OpenGL. S'il affiche « Serveur RoadDeck injoignable » : lancez RoadDeck.
+Désinstaller : Desinstaller.bat, ou désactivez simplement le mod pour retrouver la carte du jeu.
+
+Réglages : <jeu>\bin\win_x64\plugins\roaddeck_screen.ini (adresse du serveur, images par seconde,
+zoom : échelle de la carte en %, 100 par défaut, 130 = vue plus large, 80 = plus rapprochée).
+Journal : game.log du jeu (lignes [RoadDeck Screen]) et %LOCALAPPDATA%\RoadDeck\roaddeck_screen.log.
+
+Police : Inter (SIL Open Font License 1.1, voir LICENCE-Inter-OFL.txt), intégrée au plugin.
+
+Multijoueur : le mod est marqué « optionnel » (Convoy). TruckersMP n'est pas pris en charge : leur
+règlement encadre les logiciels tiers ; n'utilisez pas le plugin en ligne sans leur accord.

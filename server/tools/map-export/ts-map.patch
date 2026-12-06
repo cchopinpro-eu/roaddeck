@@ -1,0 +1,180 @@
+diff --git a/TsMap/FileSystem/Zip/ZipEntry.cs b/TsMap/FileSystem/Zip/ZipEntry.cs
+index fbfeb3e..9d26c8c 100644
+--- a/TsMap/FileSystem/Zip/ZipEntry.cs
++++ b/TsMap/FileSystem/Zip/ZipEntry.cs
+@@ -1,4 +1,4 @@
+-﻿using System.IO;
++using System.IO;
+ using System.IO.Compression;
+ using TsMap.Helpers;
+ 
+@@ -22,7 +22,9 @@ namespace TsMap.FileSystem.Zip
+             using (var ms = new MemoryStream(buff))
+             using (var ds = new DeflateStream(ms, CompressionMode.Decompress))
+             {
+-                ds.Read(inflatedBytes, 0, (int)GetSize());
++                // RoadDeck : Read() peut rendre moins d'octets que demandé (.NET Core) -> lecture en boucle
++                var size = (int)GetSize(); var n = 0;
++                while (n < size) { var r = ds.Read(inflatedBytes, n, size - n); if (r <= 0) break; n += r; }
+ 
+                 return inflatedBytes;
+             }
+diff --git a/TsMap/FileSystem/libdeflate/LibdeflateWrapper.cs b/TsMap/FileSystem/libdeflate/LibdeflateWrapper.cs
+index 08e8dc7..26b00ed 100644
+--- a/TsMap/FileSystem/libdeflate/LibdeflateWrapper.cs
++++ b/TsMap/FileSystem/libdeflate/LibdeflateWrapper.cs
+@@ -1,4 +1,4 @@
+-﻿using System;
++using System;
+ using System.Runtime.InteropServices;
+ 
+ namespace TsMap.FileSystem.libdeflate
+@@ -26,16 +26,28 @@ namespace TsMap.FileSystem.libdeflate
+ 
+     internal static class LibdeflateWrapper
+     {
+-        [DllImport("libdeflate")]
+-        public static extern libdeflate_decompressor libdeflate_alloc_decompressor();
++        // RoadDeck : zlib décompressé par .NET (System.IO.Compression) au lieu de libdeflate.dll (binaire non utilisé).
++        public static libdeflate_decompressor libdeflate_alloc_decompressor() => (IntPtr) 1;
+ 
+-        [DllImport("libdeflate")]
+-        public static extern libdeflate_result libdeflate_zlib_decompress(libdeflate_decompressor decompressor,
+-            byte[] input,
+-            UIntPtr in_nbytes, byte[] output, UIntPtr out_nbytes_avail, out UIntPtr actual_out_nbytes_ret);
++        public static libdeflate_result libdeflate_zlib_decompress(libdeflate_decompressor decompressor,
++            byte[] input, UIntPtr in_nbytes, byte[] output, UIntPtr out_nbytes_avail, out UIntPtr actual_out_nbytes_ret)
++        {
++            actual_out_nbytes_ret = UIntPtr.Zero;
++            try
++            {
++                using (var z = new System.IO.Compression.ZLibStream(new System.IO.MemoryStream(input, 0, (int) in_nbytes.ToUInt32()), System.IO.Compression.CompressionMode.Decompress))
++                {
++                    var size = (int) out_nbytes_avail.ToUInt32();
++                    var n = 0;
++                    while (n < size) { var r = z.Read(output, n, size - n); if (r <= 0) break; n += r; }
++                    actual_out_nbytes_ret = (UIntPtr) (uint) n;
++                    return libdeflate_result.LIBDEFLATE_SUCCESS;
++                }
++            }
++            catch { return libdeflate_result.LIBDEFLATE_BAD_DATA; }
++        }
+ 
+-        [DllImport("libdeflate")]
+-        public static extern void libdeflate_free_decompressor(libdeflate_decompressor decompressor);
++        public static void libdeflate_free_decompressor(libdeflate_decompressor decompressor) { }
+ 
+         [DllImport("libdeflate")]
+         public static extern libdeflate_gdeflate_decompressor libdeflate_alloc_gdeflate_decompressor();
+diff --git a/TsMap/Map/Overlays/MapOverlayManager.cs b/TsMap/Map/Overlays/MapOverlayManager.cs
+index e3058dc..aeba8e6 100644
+--- a/TsMap/Map/Overlays/MapOverlayManager.cs
++++ b/TsMap/Map/Overlays/MapOverlayManager.cs
+@@ -1,4 +1,4 @@
+-﻿using System.Collections.Concurrent;
++using System.Collections.Concurrent;
+ using System.Collections.Generic;
+ using System.Linq;
+ using TsMap.FileSystem;
+@@ -15,6 +15,11 @@ namespace TsMap.Map.Overlays
+         private readonly ConcurrentBag<MapOverlay> _overlays = new ConcurrentBag<MapOverlay>();
+ 
+         internal MapOverlay CreateOverlay(string overlayName, OverlayType overlayType)
++        {
++            if (DisableImages) return null; // RoadDeck
++            return CreateOverlay0(overlayName, overlayType);
++        }
++        private MapOverlay CreateOverlay0(string overlayName, OverlayType overlayType)
+         {
+             var overlayImage = GetOrCreateOverlayImage(overlayName, overlayType);
+             if (overlayImage == null || !overlayImage.Valid) return null;
+@@ -22,6 +27,8 @@ namespace TsMap.Map.Overlays
+             return new MapOverlay(overlayImage, overlayType, overlayName);
+         }
+ 
++        public static bool DisableImages = true; // RoadDeck
++
+         internal void AddOverlay(MapOverlay overlay)
+         {
+             _overlays.Add(overlay);
+@@ -30,6 +37,7 @@ namespace TsMap.Map.Overlays
+         internal bool AddOverlay(string overlayName, OverlayType overlayType, float posX, float posY,
+             string typeName, byte dlcGuard, bool isSecret = false)
+         {
++            if (DisableImages) return true; // RoadDeck : pas d'images d'overlay (textures inutiles pour l'export)
+             var overlay = CreateOverlay(overlayName, overlayType);
+ 
+             if (overlay == null) return false;
+diff --git a/TsMap/TsItem/TsCompanyItem.cs b/TsMap/TsItem/TsCompanyItem.cs
+index e7d80eb..a3e8d2b 100644
+--- a/TsMap/TsItem/TsCompanyItem.cs
++++ b/TsMap/TsItem/TsCompanyItem.cs
+@@ -1,4 +1,4 @@
+-﻿using System;
++using System;
+ using System.Collections.Generic;
+ using System.Drawing;
+ using System.IO;
+@@ -14,6 +14,9 @@ namespace TsMap.TsItem
+     {
+         private ulong _companyNameToken;
+         private ulong _prefabUid;
++        public ulong CityToken; // RoadDeck
++        public ulong CompanyToken => _companyNameToken; // RoadDeck
++        public ulong PrefabUid => _prefabUid; // RoadDeck
+ 
+         public TsCompanyItem(TsSector sector, int startOffset) : base(sector, startOffset)
+         {
+@@ -101,6 +104,7 @@ namespace TsMap.TsItem
+             var fileOffset = startOffset + 0x34; // Set position at start of flags
+             DlcGuard = MemoryHelper.ReadUint8(Sector.Stream, fileOffset + 0x01);
+ 
++            CityToken = MemoryHelper.ReadUInt64(Sector.Stream, fileOffset + 0x05);
+             _prefabUid = MemoryHelper.ReadUInt64(Sector.Stream, fileOffset += 0x05 + 0x08); // 0x05(flags) + 0x08(linked_city_name)
+ 
+             _companyNameToken = MemoryHelper.ReadUInt64(Sector.Stream, fileOffset += 0x08); // 0x08(_prefabUid)
+diff --git a/TsMap/TsItem/TsPrefabItem.cs b/TsMap/TsItem/TsPrefabItem.cs
+index 0cdf698..01090a5 100644
+--- a/TsMap/TsItem/TsPrefabItem.cs
++++ b/TsMap/TsItem/TsPrefabItem.cs
+@@ -254,6 +254,7 @@ namespace TsMap.TsItem
+         internal override void Update()
+         {
+             var originNode = Sector.Mapper.GetNodeByUid(Nodes[0]);
++            if (originNode == null) return; // RoadDeck
+             if (Prefab?.PrefabNodes == null) return;
+ 
+             var mapPointOrigin = Prefab.PrefabNodes[Origin];
+diff --git a/TsMap/TsNode.cs b/TsMap/TsNode.cs
+index 1e76e57..639181f 100644
+--- a/TsMap/TsNode.cs
++++ b/TsMap/TsNode.cs
+@@ -1,4 +1,4 @@
+-﻿using System;
++using System;
+ using TsMap.Helpers;
+ 
+ namespace TsMap
+@@ -10,11 +10,22 @@ namespace TsMap
+         public float X { get; }
+         public float Z { get; }
+         public float Rotation { get; }
++        public float Y { get; }
++        public float QW, QX, QY, QZ; // RoadDeck : quaternion brut
++        public ulong BackwardItemUid { get; } // RoadDeck
++        public ulong ForwardItemUid { get; }  // RoadDeck
+ 
+ 
+         public TsNode(TsSector sector, int fileOffset)
+         {
+             Uid = MemoryHelper.ReadUInt64(sector.Stream, fileOffset);
++            Y = MemoryHelper.ReadInt32(sector.Stream, fileOffset + 0x0C) / 256f;
++            QW = MemoryHelper.ReadSingle(sector.Stream, fileOffset + 0x14);
++            QX = MemoryHelper.ReadSingle(sector.Stream, fileOffset + 0x18);
++            QY = MemoryHelper.ReadSingle(sector.Stream, fileOffset + 0x1C);
++            QZ = MemoryHelper.ReadSingle(sector.Stream, fileOffset + 0x20);
++            BackwardItemUid = MemoryHelper.ReadUInt64(sector.Stream, fileOffset + 0x24);
++            ForwardItemUid = MemoryHelper.ReadUInt64(sector.Stream, fileOffset + 0x2C);
+             X = MemoryHelper.ReadInt32(sector.Stream, fileOffset += 0x08) / 256f;
+             Z = MemoryHelper.ReadInt32(sector.Stream, fileOffset += 0x08) / 256f;
+ 

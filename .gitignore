@@ -1,0 +1,27 @@
+# Dépendances et sorties de compilation
+node_modules/
+build/
+dist-release/
+bin/
+obj/
+__pycache__/
+*.pyc
+
+# Données locales du serveur (générées sur le PC du joueur : carte, certificat, réglages, caches, journaux)
+server/cache/
+server/cert/
+server/data/
+server/*.log
+server/demo-route-idf.json
+
+# Overlay : réglages et positions propres au PC
+overlay/config.json
+overlay/fenetres.json
+
+# Fichiers du jeu, de mods tiers ou dérivés : jamais dans le dépôt
+*.scs
+mod-hud/
+
+# Dossiers personnels
+captures/
+backup-profil-*/

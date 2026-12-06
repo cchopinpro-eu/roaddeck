@@ -1,0 +1,20 @@
+{
+  "name": "roaddeck-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "RoadDeck : passerelle telemetrie ETS2 -> ecran de bord web",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "test": "node test/mapsources.js && node test/router.js && node test/maneuvers.js && node test/pcvoice.js && node test/map.js && node test/autoroute.js && node test/smoke.js",
+    "test:gps": "node test/router.js && node test/maneuvers.js && node test/pcvoice.js && node test/autoroute.js",
+    "annonces": "node test/maneuvers.js --liste",
+    "test:ci": "node test/ci.js"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "selfsigned": "^2.4.1",
+    "ws": "^8.18.0"
+  },
+  "license": "GPL-3.0-or-later"
+}

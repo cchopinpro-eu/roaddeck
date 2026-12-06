@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#0a0b0d">
+  <meta name="color-scheme" content="dark">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="RoadDeck">
+  <meta name="description" content="Écran de bord déporté pour Euro Truck Simulator 2">
+  <title>RoadDeck</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="preload" href="fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="fonts/fonts.css">
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-view="home">
+
+<!-- Pictogrammes (dessinés pour RoadDeck, grille 24 px, trait 2 px) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-home" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></symbol>
+    <symbol id="i-drive" viewBox="0 0 24 24"><path d="M4.6 17.6a8.6 8.6 0 1 1 14.8 0"/><path d="M12 14l4-4.2"/><circle cx="12" cy="14" r="1.4" class="fill" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-nav" viewBox="0 0 24 24"><path d="M12 3l7.2 17.2L12 16.6l-7.2 3.6z"/></symbol>
+    <symbol id="i-job" viewBox="0 0 24 24"><path d="M3.8 7.8L12 3.6l8.2 4.2v8.4L12 20.4l-8.2-4.2z"/><path d="M3.8 7.8L12 12l8.2-4.2M12 12v8.4"/><path d="M7.9 5.7l8.2 4.2"/></symbol>
+    <symbol id="i-truck" viewBox="0 0 24 24"><path d="M2.5 6.5h11v9.5h-11z"/><path d="M13.5 9.5h4l3.5 3.8V16h-7.5"/><circle cx="6.5" cy="17.5" r="1.9"/><circle cx="17" cy="17.5" r="1.9"/></symbol>
+    <symbol id="i-radio" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="12.5" rx="3"/><path d="M7 8l10-4.5"/><circle cx="15.5" cy="14.2" r="2.5"/><path d="M6.5 12.5h3.5M6.5 16h3.5"/></symbol>
+    <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.2v13.6c0 .8.9 1.3 1.6.9l10.6-6.8a1 1 0 0 0 0-1.8L9.6 4.3C8.9 3.9 8 4.4 8 5.2z" class="fill" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6.5" y="5" width="4" height="14" rx="1.2" class="fill" fill="currentColor" stroke="none"/><rect x="13.5" y="5" width="4" height="14" rx="1.2" class="fill" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2.2" class="fill" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-vol" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-locate" viewBox="0 0 24 24"><path d="M20.5 3.5L3.8 10.6l7 2.6 2.6 7z"/></symbol>
+    <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.2"/><path d="M12 4.6l2.7 7.4H9.3z" fill="#ff453a" stroke="none"/><path d="M12 19.4L9.3 12h5.4z" fill="currentColor" stroke="none" opacity=".55"/></symbol>
+    <symbol id="i-fuel" viewBox="0 0 24 24"><path d="M5 20.5V5.5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v15"/><path d="M3.5 20.5h13M7.5 7.5h5"/><path d="M15 10h1.8a1.7 1.7 0 0 1 1.7 1.7v4.6a1.5 1.5 0 0 0 3 0V8.5L19 6"/></symbol>
+    <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.5 6.5a4 4 0 0 0 5.3 5.1L12 19.4a2.1 2.1 0 0 1-3-3l7.8-7.8a4 4 0 0 0-2.3-2.1z"/><path d="M14.5 6.5l2-2 1.7 1.7"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-arrow-l" viewBox="0 0 24 24"><path d="M10.5 4L2.5 12l8 8v-4.8h11v-6.4h-11z" class="fill" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-arrow-r" viewBox="0 0 24 24"><path d="M13.5 4l8 8-8 8v-4.8h-11v-6.4h11z" class="fill" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-beam-low" viewBox="0 0 24 24"><path d="M10 5.5c-4 0-6.5 2.9-6.5 6.5s2.5 6.5 6.5 6.5z"/><path d="M13 8.5l8-1.5M13 12l8-1.2M13 15.5l8-1"/></symbol>
+    <symbol id="i-beam-high" viewBox="0 0 24 24"><path d="M10 5.5c-4 0-6.5 2.9-6.5 6.5s2.5 6.5 6.5 6.5z"/><path d="M13 7.5h8M13 12h8M13 16.5h8"/></symbol>
+    <symbol id="i-pbrake" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.8"/><path d="M4.2 5.5a10 10 0 0 0 0 13M19.8 5.5a10 10 0 0 1 0 13"/><path d="M10.2 15.5v-7h2.4a2.1 2.1 0 0 1 0 4.2h-2.4"/></symbol>
+    <symbol id="i-cruise" viewBox="0 0 24 24"><path d="M4.5 16.5a8 8 0 1 1 15 0"/><path d="M12 12.5l3.5-3"/><path d="M8.5 20h7"/><path d="M18.5 4.5l2 2"/></symbol>
+    <symbol id="i-hazard" viewBox="0 0 24 24"><path d="M12 3.5l9.5 16.5h-19z"/><path d="M12 9l4.3 7.5H7.7z"/></symbol>
+    <symbol id="i-engine" viewBox="0 0 24 24"><path d="M4 9.5h3l1.5-2h6l1.5 2h2.5v3h2v-2.2h1v6.4h-1v-2.2h-2v3h-3l-1.5 2h-7l-2-2H4z"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5.5 21V3.5"/><path d="M5.5 4h11.5l-2.5 4 2.5 4H5.5"/></symbol>
+    <symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M15 8.6a4 4 0 1 0 0 6.8M7.5 10.8h5.5M7.5 13.2h5.5"/></symbol>
+    <symbol id="i-awake" viewBox="0 0 24 24"><path d="M2.5 12s3.6-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.6 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></symbol>
+    <symbol id="i-awake-off" viewBox="0 0 24 24"><path d="M2.5 12s3.6-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.6 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/><path d="M4.5 3.5l15 17"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3.5l9 4.8-9 4.8-9-4.8z"/><path d="M3 12.2l9 4.8 9-4.8"/><path d="M3 16.1l9 4.8 9-4.8"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+    <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.3"/><circle cx="18" cy="6" r="2.3"/><path d="M8.3 18h6.2a3.5 3.5 0 0 0 0-7h-5a3.5 3.5 0 0 1 0-7h6.2"/></symbol>
+    <symbol id="i-weight" viewBox="0 0 24 24"><path d="M6.5 9h11l2.5 11.5H4z"/><circle cx="12" cy="6" r="2.4"/></symbol>
+    <symbol id="i-map" viewBox="0 0 24 24"><path d="M3.5 6.5l5.5-2.5 6 2.5 5.5-2.5v13.5L15 20l-6-2.5-5.5 2.5z"/><path d="M9 4v13.5M15 6.5V20"/></symbol>
+    <symbol id="i-voice" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12.5" rx="2.2"/><path d="M8.5 20.5h7M12 16.5v4"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9.5 6l6 6-6 6"/></symbol>
+    <symbol id="i-zoom" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5M8 10.5h5M10.5 8v5"/></symbol>
+  </defs>
+</svg>
+
+<div class="app">
+  <!-- Barre de statut -->
+  <header class="statusbar">
+    <div class="sb-left">
+      <span class="brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 4.5l6 14-6-3.2-6 3.2z" class="fill" fill="currentColor" stroke="none"/></svg></span><span class="brand-name">Road<b>Deck</b></span></span>
+      <span class="sb-sep" aria-hidden="true"></span>
+      <span class="sb-time" id="sbTime">--:--</span>
+      <span class="sb-day" id="sbDay"></span>
+    </div>
+    <div class="sb-center" id="sbTitle">Accueil</div>
+    <div class="sb-right">
+      <span class="badge badge-pause hidden" id="sbPause">Jeu en pause</span>
+      <span class="conn" id="sbConn" data-state="offline"><i></i><b id="sbConnText">Hors ligne</b></span>
+      <button class="icon-btn ghost awake-btn" id="btnAwake" data-state="wait" title="Anti-veille" aria-label="Garder l’écran allumé"><svg><use href="#i-awake"/></svg><i></i></button>
+      <button class="icon-btn ghost" id="btnFull" title="Plein écran" aria-label="Plein écran"><svg><use href="#i-full"/></svg></button>
+    </div>
+  </header>
+
+  <!-- Dock -->
+  <nav class="dock" id="dock">
+    <div class="dock-speed" id="dockSpeed"><b>0</b><small>km/h</small></div>
+    <button data-go="home" class="active" aria-label="Accueil"><svg><use href="#i-home"/></svg><span>Accueil</span></button>
+    <button data-go="drive" aria-label="Conduite"><svg><use href="#i-drive"/></svg><span>Conduite</span></button>
+    <button data-go="nav" aria-label="Navigation"><svg><use href="#i-nav"/></svg><span>Navigation</span></button>
+    <button data-go="job" aria-label="Mission"><svg><use href="#i-job"/></svg><span>Mission</span></button>
+    <button data-go="truck" aria-label="Camion"><svg><use href="#i-truck"/></svg><span>Camion</span></button>
+    <button data-go="radio" aria-label="Radio"><svg><use href="#i-radio"/></svg><span>Radio</span><i class="dock-live hidden" id="dockRadioDot"></i></button>
+  </nav>
+
+  <main class="views">
+    <!-- ================= ACCUEIL ================= -->
+    <section class="view view-home" data-view="home">
+      <div class="tiles">
+        <button class="tile tile-drive" data-go="drive">
+          <div class="tile-head"><span class="app-ico c-drive"><svg><use href="#i-drive"/></svg></span>Conduite</div>
+          <div class="tile-drive-body">
+            <div class="big-speed"><b id="hSpeed">0</b><small>km/h</small></div>
+            <div class="limit-sign sm" id="hLimit"><span>--</span></div>
+          </div>
+          <div class="tile-foot"><span class="chip gear" id="hGear">N</span><span class="chip ghost hidden" id="hCruise">Régulateur 85</span></div>
+        </button>
+
+        <button class="tile tile-nav" data-go="nav">
+          <div class="lf-host" id="miniTiles"></div>
+          <canvas id="miniMap"></canvas>
+          <div class="map-attrib mini hidden" id="miniAttrib">Carte : Île-de-France Map (idf-map.fr)</div>
+          <div class="tile-overlay">
+            <div class="tile-head"><span class="app-ico c-nav"><svg><use href="#i-nav"/></svg></span>Navigation</div>
+            <div class="tile-man hidden" id="hMan"><span class="tm-icon" id="hManIcon"></span><div><b id="hManDist">--</b><small id="hManText">&nbsp;</small></div></div>
+            <div class="tile-nav-info">
+              <div><b id="hNavEta">--:--</b><small>arrivée</small></div>
+              <div><b id="hNavDist">--</b><small>restants</small></div>
+            </div>
+          </div>
+        </button>
+
+        <button class="tile tile-job" data-go="job">
+          <div class="tile-head"><span class="app-ico c-job"><svg><use href="#i-job"/></svg></span>Mission</div>
+          <div class="tile-job-body">
+            <div class="tile-city" id="hJobDst">Aucune mission</div>
+            <div class="tile-sub" id="hJobCargo">&nbsp;</div>
+          </div>
+          <div class="tile-foot"><span class="chip ghost" id="hJobDue">&nbsp;</span></div>
+        </button>
+
+        <button class="tile tile-truck" data-go="truck">
+          <div class="tile-head"><span class="app-ico c-fuel"><svg><use href="#i-fuel"/></svg></span>Carburant</div>
+          <div class="fuel-mini">
+            <div class="fuel-mini-pct" id="hFuelPct">--%</div>
+            <div class="bar"><i id="hFuelBar"></i></div>
+            <div class="tile-sub" id="hFuelRange">Autonomie -- km</div>
+          </div>
+        </button>
+
+        <button class="tile tile-radio" data-go="radio">
+          <div class="tile-head"><span class="app-ico c-radio"><svg><use href="#i-radio"/></svg></span>Radio</div>
+          <div class="tile-radio-body">
+            <div class="station-badge" id="hRadioBadge">♪</div>
+            <div><div class="tile-city" id="hRadioName">Radio</div><div class="tile-sub" id="hRadioState">À l’arrêt</div></div>
+            <span class="round-btn" id="hRadioToggle" role="button" aria-label="Lecture / pause"><svg><use href="#i-play"/></svg></span>
+          </div>
+        </button>
+
+        <div class="tile tile-clock">
+          <div class="tile-head"><span class="app-ico c-clock"><svg><use href="#i-clock"/></svg></span>Temps de jeu</div>
+          <div class="clock-body">
+            <div class="clock-big" id="hClock">--:--</div>
+            <div class="tile-sub" id="hClockDay">&nbsp;</div>
+          </div>
+          <div class="tile-foot"><span class="chip ghost" id="hRest">Repos --</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= CONDUITE ================= -->
+    <section class="view view-drive" data-view="drive">
+      <div class="drive-grid">
+        <div class="panel drive-left">
+          <div class="blink-row">
+            <svg class="blink blink-l" id="dBlinkL"><use href="#i-arrow-l"/></svg>
+            <svg class="blink blink-r" id="dBlinkR"><use href="#i-arrow-r"/></svg>
+          </div>
+          <div class="gauge-wrap">
+            <svg class="gauge" viewBox="0 0 300 300" id="dGauge">
+              <defs>
+                <linearGradient id="gSpeed" x1="0" y1="1" x2="1" y2="0">
+                  <stop offset="0" stop-color="#ff6a00"/><stop offset="1" stop-color="#ffb03a"/>
+                </linearGradient>
+              </defs>
+              <path class="g-track" d=""/>
+              <path class="g-fill" d=""/>
+              <g class="g-ticks"></g>
+              <path class="g-limit" d=""/>
+            </svg>
+            <div class="gauge-center">
+              <div class="g-speed" id="dSpeed">0</div>
+              <div class="g-unit">km/h</div>
+              <div class="g-gear" id="dGear">N</div>
+            </div>
+          </div>
+        </div>
+        <div class="drive-right">
+          <div class="panel drive-limit">
+            <div class="limit-sign lg" id="dLimit"><span>--</span></div>
+            <div class="lbl">Limitation</div>
+          </div>
+          <div class="panel drive-cruise" id="dCruiseBox">
+            <svg class="ico"><use href="#i-cruise"/></svg>
+            <div><b id="dCruise">Arrêt</b><div class="lbl">Régulateur</div></div>
+          </div>
+          <div class="panel drive-rpm">
+            <div class="rpm-head"><span class="lbl">Régime</span><b id="dRpm">0</b><small>tr/min</small></div>
+            <div class="rpm-bar"><i id="dRpmBar"></i><span class="rpm-eco"></span></div>
+            <div class="pedals">
+              <div><span class="lbl">Accélérateur</span><div class="bar thin"><i id="dThr" class="ok"></i></div></div>
+              <div><span class="lbl">Frein</span><div class="bar thin"><i id="dBrk" class="bad"></i></div></div>
+            </div>
+          </div>
+          <div class="panel drive-tells">
+            <span class="tell" id="tLow" title="Feux de croisement"><svg><use href="#i-beam-low"/></svg></span>
+            <span class="tell" id="tHigh" title="Feux de route"><svg><use href="#i-beam-high"/></svg></span>
+            <span class="tell" id="tPark" title="Frein de parking"><svg><use href="#i-pbrake"/></svg></span>
+            <span class="tell" id="tHaz" title="Feux de détresse"><svg><use href="#i-hazard"/></svg></span>
+            <span class="tell" id="tEng" title="Moteur"><svg><use href="#i-engine"/></svg></span>
+            <span class="tell tell-text" id="tRet" title="Ralentisseur">R0</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= NAVIGATION ================= -->
+    <section class="view view-nav" data-view="nav">
+      <div class="nav-grid">
+        <div class="map-wrap">
+          <div class="lf-host" id="mapTiles"></div>
+          <canvas id="map"></canvas>
+          <div class="gps-banner hidden" id="gpsBanner">
+            <div class="gb-card">
+              <div class="gb-arrow" id="gbIcon"></div>
+              <div class="gb-main"><div class="gb-dist" id="gbDist">--</div><div class="gb-text" id="gbText">&nbsp;</div></div>
+            </div>
+            <div class="gb-dir hidden" id="gbDir">&nbsp;</div>
+            <div class="gb-then hidden" id="gbThen"><small>Puis</small><span id="gbThenIcon"></span></div>
+          </div>
+          <div class="gps-status hidden" id="gpsStatus"></div>
+          <div class="pick-cross hidden" id="pickCross"></div>
+          <div class="pick-bar hidden" id="pickBar">
+            <div class="pick-txt"><span class="pick-dot" aria-hidden="true"></span><span id="pickTxt">Déplacez la carte ou faites un appui long</span></div>
+            <div class="pick-btns">
+              <button class="btn primary" id="pickGo"><svg><use href="#i-nav"/></svg>Aller ici</button>
+              <button class="btn hidden" id="pickMission">Destination de la mission</button>
+              <button class="btn icon" id="pickFav" aria-label="Enregistrer en favori" title="Enregistrer en favori"><svg><use href="#i-star"/></svg></button>
+              <button class="btn icon" id="pickCancel" aria-label="Annuler" title="Annuler"><svg><use href="#i-close"/></svg></button>
+            </div>
+          </div>
+          <div class="mission-ask hidden" id="missionAsk">
+            <span class="app-ico c-job" aria-hidden="true"><svg><use href="#i-job"/></svg></span>
+            <div><b>Destination de la mission inconnue</b><small id="missionAskTxt">&nbsp;</small></div>
+            <button class="btn primary" id="missionPlace">Placer sur la carte</button>
+            <button class="btn icon" id="missionAskClose" aria-label="Plus tard"><svg><use href="#i-close"/></svg></button>
+          </div>
+          <div class="sheet hidden" id="destSheet">
+            <div class="sheet-grip" aria-hidden="true"></div>
+            <div class="sheet-head"><b>Destination et guidage</b><button class="btn icon round" id="sheetClose" aria-label="Fermer"><svg><use href="#i-close"/></svg></button></div>
+            <div class="sheet-body">
+              <div class="sheet-sec hidden" id="sheetActive">
+                <div class="active-card">
+                  <span class="app-ico c-nav big" aria-hidden="true"><svg><use href="#i-nav"/></svg></span>
+                  <div class="grow"><div class="lbl">Guidage en cours</div><b id="sheetDestName">--</b><small id="sheetDestInfo">&nbsp;</small></div>
+                </div>
+                <button class="btn wide danger" id="navStop"><svg><use href="#i-close"/></svg>Arrêter le guidage</button>
+              </div>
+              <div class="sheet-sec">
+                <button class="btn wide primary big" id="pickStart"><svg><use href="#i-pin"/></svg>Choisir sur la carte</button>
+                <div class="hint">Astuce : un appui long sur la carte place directement la destination.</div>
+              </div>
+              <div class="sheet-sec hidden" id="sheetMission">
+                <div class="lbl">Mission en cours</div>
+                <div class="group">
+                  <div class="row"><span class="app-ico c-job" aria-hidden="true"><svg><use href="#i-job"/></svg></span><div class="grow"><b id="sheetMissionName">--</b><small id="sheetMissionInfo">&nbsp;</small></div></div>
+                  <div class="row btn-row"><button class="btn primary grow" id="sheetMissionGo">Y aller</button><button class="btn grow" id="sheetMissionPlace">Placer</button></div>
+                </div>
+              </div>
+              <div class="sheet-sec">
+                <div class="lbl">Favoris</div>
+                <div class="group fav-list" id="favList"></div>
+              </div>
+              <div class="sheet-sec">
+                <div class="lbl">Carte</div>
+                <div class="group">
+                  <div class="row"><span class="row-ico" aria-hidden="true"><svg><use href="#i-zoom"/></svg></span><span class="grow">Zoom automatique à l’approche des carrefours</span><button class="switch" id="autoZoomToggle" role="switch" aria-checked="false" aria-label="Zoom automatique"><i></i></button></div>
+                </div>
+              </div>
+              <div class="sheet-sec">
+                <div class="lbl">Annonces vocales</div>
+                <div class="group">
+                  <div class="row"><span class="row-ico" aria-hidden="true"><svg><use href="#i-voice"/></svg></span><span class="grow">Annonces vocales</span><button class="switch" id="voiceToggle" role="switch" aria-checked="true" aria-label="Annonces vocales"><i></i></button></div>
+                  <div class="row">
+                    <label class="vol grow"><svg><use href="#i-vol"/></svg><input type="range" id="voiceVol" min="0" max="100" value="90" aria-label="Volume de la voix"><span id="voiceVolTxt">90</span></label>
+                    <button class="btn" id="voiceTest">Tester</button>
+                  </div>
+                  <div class="row voice-row"><label class="grow">Voix <select id="voiceSel" aria-label="Voix des annonces"></select></label></div>
+                  <a class="row link-row" href="voix.html"><span class="row-ico" aria-hidden="true"><svg><use href="#i-vol"/></svg></span><span class="grow"><b class="voice-link">Écouter les voix</b><small>Choisir la Voix RoadDeck (tous les appareils)</small></span><svg class="chev"><use href="#i-chev"/></svg></a>
+                </div>
+                <div class="group">
+                  <div class="row hidden" id="pcVoiceRow"><span class="row-ico" aria-hidden="true"><svg><use href="#i-monitor"/></svg></span><span class="grow">Voix sur le PC (en jeu)</span><button class="switch" id="pcVoiceToggle" role="switch" aria-checked="true" aria-label="Voix sur le PC"><i></i></button></div>
+                  <div class="row hidden" id="pcVoiceVolRow">
+                    <label class="vol grow"><svg><use href="#i-vol"/></svg><input type="range" id="pcVoiceVol" min="0" max="100" value="90" aria-label="Volume de la voix sur le PC"><span id="pcVoiceVolTxt">90</span></label>
+                    <button class="btn" id="pcVoiceTest">Tester sur le PC</button>
+                  </div>
+                  <div class="row hidden" id="voiceAlsoRow"><span class="row-ico" aria-hidden="true"><svg><use href="#i-voice"/></svg></span><span class="grow">Voix aussi sur cet appareil</span><button class="switch" id="voiceAlsoToggle" role="switch" aria-checked="false" aria-label="Voix aussi sur cet appareil"><i></i></button></div>
+                  <div class="row hint-row"><div class="hint" id="pcVoiceHint"></div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="map-ctrl">
+            <button class="icon-btn accent" id="mapDest" aria-label="Destination" title="Destination et réglages"><svg><use href="#i-route"/></svg></button>
+            <div class="ctrl-group">
+              <button class="icon-btn" id="mapIn" aria-label="Zoom avant"><svg><use href="#i-plus"/></svg></button>
+              <button class="icon-btn" id="mapOut" aria-label="Zoom arrière"><svg><use href="#i-minus"/></svg></button>
+            </div>
+            <div class="ctrl-group">
+              <button class="icon-btn" id="mapRot" aria-label="Orientation" title="Nord en haut / cap en haut"><svg><use href="#i-compass"/></svg></button>
+              <button class="icon-btn" id="mapFollow" aria-label="Recentrer" title="Recentrer"><svg><use href="#i-locate"/></svg></button>
+              <button class="icon-btn" id="mapLayer" aria-label="Fond de carte"><svg><use href="#i-layers"/></svg></button>
+            </div>
+          </div>
+          <div class="map-scale"><i id="mapScaleBar"></i><span id="mapScaleTxt">--</span></div>
+          <div class="map-mode" id="mapModeTxt">Nord en haut</div>
+          <div class="map-empty hidden" id="mapEmpty"><span class="spinner" aria-hidden="true"></span>En attente de position…</div>
+          <div class="map-attrib hidden" id="mapAttrib">Carte : <a href="https://idf-map.fr/" target="_blank" rel="noopener">Île-de-France Map (idf-map.fr)</a></div>
+        </div>
+        <div class="nav-side">
+          <div class="nav-card nav-eta">
+            <div class="lbl">Arrivée <small>(heure du jeu)</small></div>
+            <div class="nav-big" id="nEta">--:--</div>
+          </div>
+          <div class="nav-card">
+            <div class="lbl">Temps <small id="nTimeReal"></small></div>
+            <div class="nav-big" id="nTime">--</div>
+          </div>
+          <div class="nav-card">
+            <div class="lbl">Distance <small class="gps-tag hidden" id="nTag1">GPS</small></div>
+            <div class="nav-big" id="nDist">--</div>
+          </div>
+          <div class="nav-card nav-row">
+            <div class="limit-sign md" id="nLimit"><span>--</span></div>
+            <div class="nav-speed"><div class="nav-big" id="nSpeed">0</div><div class="lbl">km/h</div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= MISSION ================= -->
+    <section class="view view-job" data-view="job">
+      <div class="job-empty panel hidden" id="jEmpty">
+        <span class="app-ico c-job huge" aria-hidden="true"><svg><use href="#i-job"/></svg></span>
+        <h2>Aucune mission en cours</h2>
+        <p>Acceptez un contrat dans le jeu : les détails s’afficheront ici.</p>
+      </div>
+      <div class="job-grid" id="jGrid">
+        <div class="panel job-route">
+          <div class="job-stop">
+            <span class="dot from"></span>
+            <div><div class="lbl">Départ</div><div class="job-city" id="jSrcCity">--</div><div class="job-co" id="jSrcCo">--</div></div>
+          </div>
+          <div class="job-progress"><div class="bar"><i id="jProg"></i></div><span id="jProgTxt">--</span></div>
+          <div class="job-stop">
+            <span class="dot to"></span>
+            <div><div class="lbl">Arrivée</div><div class="job-city" id="jDstCity">--</div><div class="job-co" id="jDstCo">--</div></div>
+          </div>
+        </div>
+        <div class="job-facts">
+          <div class="panel fact"><span class="fact-ico"><svg><use href="#i-job"/></svg></span><div><div class="lbl">Cargaison</div><b id="jCargo">--</b></div></div>
+          <div class="panel fact"><span class="fact-ico"><svg><use href="#i-weight"/></svg></span><div><div class="lbl">Masse</div><b id="jMass">--</b></div></div>
+          <div class="panel fact"><span class="fact-ico"><svg><use href="#i-coin"/></svg></span><div><div class="lbl">Revenu</div><b id="jIncome">--</b></div></div>
+          <div class="panel fact"><span class="fact-ico"><svg><use href="#i-clock"/></svg></span><div><div class="lbl">Échéance</div><b id="jDue">--</b><div class="fact-sub" id="jDueLeft">&nbsp;</div></div></div>
+          <div class="panel fact"><span class="fact-ico"><svg><use href="#i-wrench"/></svg></span><div><div class="lbl">Dégâts cargaison</div><b id="jDmg">--</b></div></div>
+          <div class="panel fact"><span class="fact-ico"><svg><use href="#i-flag"/></svg></span><div><div class="lbl">Distance prévue</div><b id="jKm">--</b></div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= CAMION ================= -->
+    <section class="view view-truck" data-view="truck">
+      <div class="truck-grid">
+        <div class="panel truck-fuel">
+          <div class="truck-id"><b id="cName">--</b><span id="cPlate"></span></div>
+          <div class="tank">
+            <div class="tank-body"><i id="cTank"></i><span id="cTankPct">--%</span></div>
+            <div class="tank-info">
+              <div><div class="lbl">Carburant</div><b id="cFuel">-- L</b></div>
+              <div><div class="lbl">Autonomie</div><b id="cRange">-- km</b></div>
+              <div><div class="lbl">Consommation</div><b id="cCons">-- L/100</b></div>
+            </div>
+          </div>
+          <div class="fuel-warn hidden" id="cFuelWarn">Réserve de carburant : pensez à faire le plein</div>
+        </div>
+        <div class="panel truck-dmg">
+          <div class="panel-title"><span class="app-ico c-truck" aria-hidden="true"><svg><use href="#i-wrench"/></svg></span>État du véhicule</div>
+          <div class="dmg-list" id="cDmg"></div>
+        </div>
+        <div class="truck-stats">
+          <div class="panel stat"><div class="lbl">Odomètre</div><b id="cOdo">-- km</b></div>
+          <div class="panel stat"><div class="lbl">Température eau</div><b id="cWater">-- °C</b></div>
+          <div class="panel stat"><div class="lbl">Pression air</div><b id="cAir">-- bar</b></div>
+          <div class="panel stat"><div class="lbl">Batterie</div><b id="cBat">-- V</b></div>
+          <div class="panel stat"><div class="lbl">Remorque</div><b id="cTrailer">--</b></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= RADIO ================= -->
+    <section class="view view-radio" data-view="radio">
+      <div class="radio-grid">
+        <div class="panel radio-now">
+          <div class="station-badge xl" id="rBadge">♪</div>
+          <div class="radio-title" id="rName">Choisissez une station</div>
+          <div class="radio-state" id="rState">À l’arrêt</div>
+          <div class="radio-ctrl">
+            <button class="round-btn" id="rStop" aria-label="Arrêt"><svg><use href="#i-stop"/></svg></button>
+            <button class="round-btn lg" id="rToggle" aria-label="Lecture / pause"><svg><use href="#i-play"/></svg></button>
+          </div>
+          <label class="vol"><svg><use href="#i-vol"/></svg><input type="range" id="rVol" min="0" max="100" value="70" aria-label="Volume"><span id="rVolTxt">70</span></label>
+        </div>
+        <div class="panel radio-list" id="rList"></div>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast hidden" id="toast"></div>
+  <div class="awake-hint hidden" id="awakeHint">Touchez l’écran pour garder l’écran allumé</div>
+  <div class="https-hint hidden" id="httpsHint"><svg class="lock" aria-hidden="true"><use href="#i-awake"/></svg><a id="httpsLink" href="#">Passer en HTTPS pour garder l’écran allumé</a><button id="httpsHintClose" aria-label="Masquer"><svg><use href="#i-close"/></svg></button></div>
+</div>
+
+<audio id="audio" preload="none"></audio>
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="keepawake.js"></script>
+<script src="basemap.js"></script>
+<script src="announcer.js"></script>
+<script src="routegeom.js"></script>
+<script src="app.js"></script>
+<script src="mapgen-banner.js"></script>
+</body>
+</html>

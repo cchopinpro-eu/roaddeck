@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0b0d">
+<title>RoadDeck · Écouter les voix</title>
+<link rel="stylesheet" href="fonts/fonts.css">
+<style>
+  :root { --bg: #0a0b0d; --s1: #15181c; --s2: #1b1f24; --s3: #252a31; --hair: rgba(255,255,255,.07); --hair-2: rgba(255,255,255,.12);
+    --text: #f4f6f8; --muted: #a4acb7; --dim: #6b7380; --accent: #ff8a1e; --accent-hi: #ffa64a; --accent-ink: #1f1000; --ok: #30d158; --amber: #ffd60a; --red: #ff453a; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body { font-family: "Inter RD", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; font-feature-settings: "tnum" 1, "cv11" 1; -webkit-font-smoothing: antialiased;
+    padding: max(18px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 48px max(16px, env(safe-area-inset-left)); max-width: 1020px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 4px; letter-spacing: -.03em; font-weight: 750; }
+  h2 { font-size: 16.5px; margin: 0; letter-spacing: -.015em; font-weight: 700; }
+  a { color: var(--accent-hi); }
+  p, .muted { color: var(--muted); font-size: 14px; line-height: 1.5; }
+  .top { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; justify-content: space-between; }
+  .brand { display: inline-flex; align-items: center; gap: 14px; }
+  .brand-mark { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; color: #fff; background: linear-gradient(150deg, #ffa04a, #ff6a00); }
+  .brand-mark svg { width: 26px; height: 26px; }
+  .cur { display: flex; align-items: center; gap: 12px; background: linear-gradient(135deg, rgba(255,138,30,.16), rgba(255,138,30,.04)); border: 1px solid rgba(255,138,30,.35); border-radius: 18px; padding: 14px 16px; margin: 16px 0 12px; font-weight: 600; }
+  .cur b { color: var(--accent-hi); }
+  button, .btn { font: inherit; color: var(--text); background: var(--s3); border: 1px solid var(--hair); border-radius: 13px; min-height: 44px; padding: 0 16px; font-weight: 650; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-decoration: none; white-space: nowrap; }
+  button:active, .btn:active { transform: scale(.97); }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 700; }
+  button.playing { border-color: var(--accent); color: var(--accent-hi); background: rgba(255,138,30,.12); }
+  button[disabled] { opacity: .5; cursor: default; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+  .card { background: var(--s1); border: 1px solid var(--hair); border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+  .card.sel { border-color: rgba(255,138,30,.6); background: linear-gradient(160deg, rgba(255,138,30,.08), var(--s1) 60%); }
+  .meta { font-size: 13px; color: var(--muted); line-height: 1.55; }
+  .warn { color: var(--amber); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .row .grow { flex: 1; }
+  details { margin-top: 20px; background: var(--s1); border: 1px solid var(--hair); border-radius: 20px; padding: 12px 16px; }
+  summary { cursor: pointer; font-weight: 650; padding: 6px 0; }
+  details .grid { margin-top: 10px; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+  details .card { padding: 12px; gap: 8px; background: var(--s2); }
+  input[type=text] { font: inherit; color: var(--text); background: var(--s2); border: 1px solid var(--hair-2); border-radius: 14px; min-height: 48px; padding: 0 14px; width: 100%; }
+  input[type=text]:focus { outline: 2px solid rgba(255,138,30,.6); outline-offset: 1px; }
+  #toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: rgba(37,42,49,.96); border: 1px solid var(--hair-2); border-radius: 16px; padding: 12px 18px; font-weight: 650; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  #toast.on { opacity: 1; }
+</style>
+</head>
+<body>
+  <div class="top">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 4.5l6 14-6-3.2-6 3.2z" fill="currentColor"/></svg></span>
+      <div>
+        <h1>Écouter les voix</h1>
+        <div class="muted">Voix Piper officielles en français, générées sur le PC</div>
+      </div>
+    </div>
+    <a class="btn" href="./">Retour à RoadDeck</a>
+  </div>
+  <div class="cur" id="cur">Chargement…</div>
+  <p>« Choisir » fait de cette voix la <b>Voix RoadDeck</b> de tous les appareils (enregistrée sur le serveur). Les appareils réglés sur « Voix RoadDeck » ou laissés par défaut l'utilisent aussitôt ; la voix du navigateur reste choisissable par appareil dans le panneau Voix de l'appli.</p>
+  <div class="row" style="margin: 8px 0 16px">
+    <input type="text" id="free" class="grow" maxlength="200" value="Dans 300 mètres, au rond-point, prenez la deuxième sortie, direction Saint-Denis." aria-label="Phrase à tester">
+  </div>
+  <div class="grid" id="main"></div>
+  <details id="mlsBox" class="hidden">
+    <summary id="mlsSum">MLS</summary>
+    <p>Voix de lecteurs de livres audio (Multilingual LibriSpeech) : qualité et timbre très variables d'un locuteur à l'autre.</p>
+    <div class="grid" id="mls"></div>
+  </details>
+  <p id="foot" class="muted"></p>
+  <div id="toast"></div>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const AUD = new Audio();
+let DATA = null, playBtn = null, playQueue = [];
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 2600); }
+function stopAudio() { playQueue = []; try { AUD.pause(); } catch {} if (playBtn) playBtn.classList.remove('playing'); playBtn = null; }
+function playNext() {
+  const u = playQueue.shift();
+  if (!u) { if (playBtn) playBtn.classList.remove('playing'); playBtn = null; return; }
+  AUD.src = u;
+  AUD.play().catch(() => { toast('Lecture impossible'); stopAudio(); });
+}
+AUD.onended = () => setTimeout(playNext, 350);
+AUD.onerror = () => { toast('Génération impossible'); stopAudio(); };
+function play(btn, voice, texts) {
+  const same = playBtn === btn;
+  stopAudio();
+  if (same) return;
+  playBtn = btn; btn.classList.add('playing');
+  playQueue = texts.map((t) => `api/tts?voice=${encodeURIComponent(voice)}&text=${encodeURIComponent(t)}`);
+  playNext();
+}
+function lat(id) {
+  const s = DATA.samples && DATA.samples.voices && DATA.samples.voices[id];
+  if (!s) return '';
+  const ms = s.ms.length ? Math.round(s.ms.reduce((a, b) => a + b, 0) / s.ms.length) : 0;
+  let t = `génération ~${ms} ms par phrase`;
+  if (s.loadMs != null) t += ` · chargement ${(s.loadMs / 1000).toFixed(1).replace('.', ',')} s`;
+  return t;
+}
+function unstable(id) {
+  const s = DATA.samples && DATA.samples.voices && DATA.samples.voices[id];
+  return !!(s && s.audioS && s.audioS[1] > 6); // « Vous êtes arrivé à destination » ne dure normalement que 2-4 s
+}
+function card(v, small) {
+  const el = document.createElement('div');
+  el.className = 'card' + (v.id === DATA.current ? ' sel' : '');
+  const q = v.quality === 'low' ? 'basse qualité (16 kHz)' : `qualité ${v.quality} (${Math.round(v.sampleRate / 100) / 10} kHz)`;
+  el.innerHTML = `<div class="row"><h2 class="grow">${esc(small ? v.speaker : v.label)}</h2>${v.id === DATA.current ? '<span class="meta" style="color:var(--accent-hi);font-weight:700">voix actuelle</span>' : ''}</div>
+    <div class="meta">${small ? '' : `${esc(v.model)} · ${esc(q)}<br>`}Licence : ${esc(v.license || '?')}${lat(v.id) ? `<br>${esc(lat(v.id))}` : ''}${unstable(v.id) ? '<br><span class="warn">Génération instable (bruit ou phrase allongée)</span>' : ''}</div>
+    <div class="row"><button data-a="ex">Écouter</button>${small ? '' : '<button data-a="free">Ma phrase</button>'}<span class="grow"></span><button class="primary" data-a="pick" ${v.id === DATA.current ? 'disabled' : ''}>${v.id === DATA.current ? 'Choisie' : 'Choisir'}</button></div>`;
+  el.querySelector('[data-a=ex]').onclick = (e) => play(e.currentTarget, v.id, (DATA.samples && DATA.samples.samples) || ['Dans 300 mètres, au rond-point, prenez la deuxième sortie, direction Saint-Denis.', 'Vous êtes arrivé à destination.']);
+  const f = el.querySelector('[data-a=free]');
+  if (f) f.onclick = (e) => { const t = $('free').value.trim(); if (t) play(e.currentTarget, v.id, [t]); };
+  el.querySelector('[data-a=pick]').onclick = () => pick(v);
+  return el;
+}
+async function pick(v) {
+  try {
+    const r = await fetch('api/voices', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ voice: v.id }) });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || 'erreur');
+    toast(`Voix RoadDeck : ${j.label}`);
+    await load();
+  } catch (e) { toast(`Échec : ${e.message}`); }
+}
+function render() {
+  const cur = DATA.voices.find((v) => v.id === DATA.current);
+  $('cur').innerHTML = `Voix RoadDeck actuelle : <b>${esc(DATA.label || DATA.current)}</b>${cur ? ` <span class="muted">(${esc(cur.id)}, licence ${esc(cur.license || '?')})</span>` : ''}`;
+  const main = $('main'), mls = $('mls');
+  main.innerHTML = ''; mls.innerHTML = '';
+  const many = DATA.voices.filter((v) => v.speakers > 10);
+  for (const v of DATA.voices) if (v.speakers <= 10) main.appendChild(card(v, false));
+  for (const v of many) mls.appendChild(card(v, true));
+  $('mlsBox').classList.toggle('hidden', !many.length);
+  if (many.length) {
+    const m = many[0];
+    $('mlsSum').textContent = `${m.model} : ${many.length} locuteurs · licence ${m.license || '?'}${many.some((v) => v.id === DATA.current) ? ' · contient la voix actuelle' : ''}`;
+    if (many.some((v) => v.id === DATA.current)) $('mlsBox').open = true;
+  }
+  const d = DATA.samples && DATA.samples.diction;
+  $('foot').textContent = `Diction GPS : vitesse ×${d ? (1 / d.lengthScale).toFixed(2) : '0.91'} (length_scale ${d ? d.lengthScale : 1.1}), voix stabilisée, pause entre phrases. Latences mesurées sur ce PC${DATA.samples ? ` le ${new Date(DATA.samples.generated).toLocaleString('fr-FR')}` : ''} ; les phrases déjà dites sont ensuite servies depuis le cache (~1 ms).`;
+}
+async function load() {
+  const r = await fetch('api/voices', { cache: 'no-store' });
+  if (!r.ok) { $('cur').textContent = 'Voix RoadDeck (Piper) non installée sur le serveur.'; return; }
+  DATA = await r.json();
+  render();
+}
+load().catch(() => { $('cur').textContent = 'Serveur RoadDeck injoignable.'; });
+</script>
+<style>.hidden { display: none !important; }</style>
+</body>
+</html>

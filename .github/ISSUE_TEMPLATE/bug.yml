@@ -1,0 +1,55 @@
+name: Bug
+description: Quelque chose ne marche pas comme prévu
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Merci de prendre le temps de signaler ce problème. Ne joignez **aucun fichier du jeu ou d'un mod**, ni vos fichiers de profil.
+  - type: textarea
+    id: probleme
+    attributes:
+      label: Ce qui se passe
+      description: Décrivez le problème, et ce que vous attendiez à la place.
+    validations:
+      required: true
+  - type: textarea
+    id: etapes
+    attributes:
+      label: Pour le reproduire
+      placeholder: |
+        1. Lancer RoadDeck
+        2. Ouvrir…
+        3. …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version de RoadDeck
+      description: Fichier VERSION.txt du dossier d'installation, ou commit si vous partez des sources.
+    validations:
+      required: true
+  - type: input
+    id: jeu
+    attributes:
+      label: Version du jeu et API graphique
+      placeholder: "ETS2 1.62, DirectX 11"
+    validations:
+      required: true
+  - type: textarea
+    id: mods
+    attributes:
+      label: Mods de carte actifs
+      description: Ce qu'affiche la page « Carte et mods » (http://localhost:8080/carte.html).
+  - type: input
+    id: appareil
+    attributes:
+      label: Appareil et navigateur
+      placeholder: "Android 15, Chrome / iPad, Safari"
+  - type: textarea
+    id: journal
+    attributes:
+      label: Journal
+      description: Extrait utile de server\roaddeck.log (enlevez les adresses IP si vous le souhaitez).
+      render: text
