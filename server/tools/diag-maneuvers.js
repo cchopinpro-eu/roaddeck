@@ -97,6 +97,48 @@ function analyse(world, opts = {}) {
   }
   const r = new Router();
   r.load(buf);
+  const isPfEdge = (e) => !!(r.eFlags[e] & 1);
+  // vérité : anneaux de giratoire « en morceaux » (tronçons à sens unique + raccords, sans prefab de rond-point) :
+  // boucle orientée de moins de 700 m passant par une route à sens unique, dont tous les points restent à ±35 % du
+  // rayon moyen autour du centre (8 à 120 m), avec au moins 3 branches. Recherche indépendante de Router._findRings.
+  const trueRingEdge = new Set();
+  {
+    const oneWay = (e) => r.eFrom[e] >= 0 && r.eTo[e] >= 0 && (isPfEdge(e) || r.eFlags[e] & 4) && r.eLen[e] < 400;
+    for (let e0 = 0; e0 < r.E; e0++) {
+      if (isPfEdge(e0) || !(r.eFlags[e0] & 4) || trueRingEdge.has(e0) || r.eFrom[e0] < 0) continue;
+      // parcours en largeur pondéré (petit graphe local), pas de demi-tour
+      const best = new Map([[r.eTo[e0], [r.eLen[e0], -1]]]);
+      const todo = [r.eTo[e0]];
+      while (todo.length) {
+        const u = todo.shift(), [d] = best.get(u);
+        for (let k = r.out.start[u]; k < r.out.start[u + 1]; k++) {
+          const f = r.out.list[k];
+          if (!oneWay(f) || f === e0 || r.eTo[f] === r.eFrom[best.get(u)[1] >= 0 ? best.get(u)[1] : e0] && r.eFrom[f] === r.eTo[best.get(u)[1] >= 0 ? best.get(u)[1] : e0]) continue;
+          const nd = d + r.eLen[f];
+          if (nd > 700) continue;
+          const v = r.eTo[f];
+          if (!best.has(v) || nd < best.get(v)[0]) { best.set(v, [nd, f]); todo.push(v); }
+        }
+      }
+      if (!best.has(r.eFrom[e0])) continue;
+      const cyc = [e0];
+      for (let u = r.eFrom[e0], g = 0; u !== r.eTo[e0] && g < 200; g++) { const f = best.get(u)[1]; if (f < 0) break; cyc.push(f); u = r.eFrom[f]; }
+      const xs = [];
+      for (const f of cyc) for (let j = r.pStart[f]; j < r.pStart[f] + r.pCount[f]; j++) xs.push([r.P[2 * j], r.P[2 * j + 1]]);
+      const cx = xs.reduce((a, q) => a + q[0], 0) / xs.length, cz = xs.reduce((a, q) => a + q[1], 0) / xs.length;
+      const rr = xs.map((q) => Math.hypot(q[0] - cx, q[1] - cz)), rm = rr.reduce((a, b) => a + b, 0) / rr.length;
+      if (rm < 8 || rm > 120 || Math.min(...rr) < 0.65 * rm || Math.max(...rr) > 1.35 * rm) continue;
+      const nodes = new Set(cyc.flatMap((f) => [r.eFrom[f], r.eTo[f]]));
+      let br = 0;
+      for (const v of nodes) {
+        let b = false;
+        for (let k = r.out.start[v]; k < r.out.start[v + 1]; k++) if (!cyc.includes(r.out.list[k]) && !nodes.has(r.eTo[r.out.list[k]])) b = true;
+        for (let k = r.inn.start[v]; k < r.inn.start[v + 1]; k++) if (!cyc.includes(r.inn.list[k]) && !nodes.has(r.eFrom[r.inn.list[k]])) b = true;
+        if (b) br++;
+      }
+      if (br >= 3) for (const f of cyc) trueRingEdge.add(f);
+    }
+  }
   const pfTitle = (id) => ((r.prefabs.get(id) || {}).title || '?').replace(/^prefab2?\//, '').replace(/\.ppd$/, '');
   const isPf = (e) => !!(r.eFlags[e] & 1);
   const fast = (c) => c === 1 || c === 2;
@@ -195,7 +237,9 @@ function analyse(world, opts = {}) {
       const it = describe(m, route);
       const us = units.filter((U) => U.i0 >= m.dbg.i0 && U.i1 <= m.dbg.i1);
       const fastCtx = us.length && fast(us[0].cb) && fast(us[us.length - 1].ca);
-      if (m.type === 'roundabout' && !us.some((U) => U.round)) add('A. rond-point fantôme (aucun rond-point réel dans le carrefour)', it);
+      let onRing = false;
+      for (let k = m.dbg.i0; k <= m.dbg.i1; k++) if (trueRingEdge.has(ids[k])) onRing = true;
+      if (m.type === 'roundabout' && !us.some((U) => U.round) && !onRing) add('A. rond-point fantôme (aucun rond-point réel dans le carrefour)', it);
       if (!fastCtx) continue;
       const principal = us.some((U) => U.cbr && U.alts.length && U.alts.every((b) => b.lanes < U.cbr.lanes) && fast(U.cbr.cls || U.ca));
       const bif = us.some((U) => U.cbr && U.alts.some((b) => b.lanes >= U.cbr.lanes && Math.abs(b.a) < 60));
@@ -203,7 +247,17 @@ function analyse(world, opts = {}) {
       else if (/^(keep|slight)-/.test(m.type) && principal && !bif && Math.abs(it.h150) < 25) add('D. « restez à / légèrement » fantôme (chaussée principale)', it);
       if (walkSet && !bif) add('E. annonce sur un trajet qui reste sur la même autoroute', it);
     }
-    // témoins
+    // témoins : anneaux « en morceaux » traversés (entrée et sortie dans l'itinéraire)
+    for (let k = 1; k < ids.length; k++) {
+      if (!trueRingEdge.has(ids[k]) || trueRingEdge.has(ids[k - 1]) && !isPf(ids[k - 1])) continue;
+      if (trueRingEdge.has(ids[k - 1])) continue;
+      let j = k;
+      while (j + 1 < ids.length && (trueRingEdge.has(ids[j + 1]))) j++;
+      if (j + 1 >= ids.length || walkSet) continue;
+      const m = route.maneuvers.find((q) => q.dbg && q.dbg.i0 <= k && j <= q.dbg.i1);
+      const e = ids[k];
+      wit('giratoires en morceaux traversés annoncés « rond-point »', m && m.type === 'roundabout', { x: Math.round(r.nx[r.eFrom[e]] * 10) / 10, z: Math.round(r.nz[r.eFrom[e]] * 10) / 10, type: m ? m.type : '(rien)', h150: 0, h40: 0, pf: 'anneau' });
+    }
     for (const U of units) {
       if (!U.cbr || !U.alts.length) continue;
       const m = manAt(route, U);

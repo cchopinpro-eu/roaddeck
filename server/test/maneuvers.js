@@ -90,11 +90,11 @@ function simulate(router, from, to, name) {
   ok(L.maneuvers.every((m) => m.type === 'arrive' || m.type === 'roundabout' || /keep/.test(m.type) || Math.abs(m.angle) >= 20),
     'pas de manœuvre « tourner » annoncée pour un écart de moins de 20°');
 
-  // 3. Vraie sortie : Vincennes, à droite vers 2,1 km ; rond-point Créteil -> Rungis
+  // 3. Vraie sortie : Vincennes, giratoire en routes à sens unique vers 2,1 km (1re sortie) ; rond-point Créteil -> Rungis
   const a = r.route({ x: -797.9, z: 508.3, hd: 0.25 }, { x: -2900, z: -800 });
   const first = a.maneuvers[0];
-  ok(first && first.type === 'right' && Math.abs(first.s - 2143) < 60, `vraie sortie Vincennes : ${first && first.text} à ${first && Math.round(first.s)} m`);
-  ok(first && first.short === 'Tournez à droite' && !!first.dir, `bandeau : « ${first && first.short} » + « Direction ${first && first.dir} »`);
+  ok(first && first.type === 'roundabout' && first.exit === 1 && Math.abs(first.s - 2143) < 60, `vraie sortie Vincennes : ${first && first.text} à ${first && Math.round(first.s)} m`);
+  ok(first && first.short === 'Rond-point, 1re sortie' && !!first.dir, `bandeau : « ${first && first.short} » + « Direction ${first && first.dir} »`);
   const cr = r.route(D('creteil'), D('rungis'));
   const rb = cr.maneuvers.find((m) => m.type === 'roundabout');
   ok(rb && rb.exit === 2 && rb.dir === 'Rungis', `rond-point Créteil -> Rungis : « ${rb && rb.text}, direction ${rb && rb.dir} »`);

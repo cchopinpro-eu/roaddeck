@@ -2,8 +2,9 @@
 // Scènes de référence de l'écran GPS en jeu (server/ingame.js), pour les aperçus et le contrôle visuel :
 // autoroute en ligne droite, sortie d'autoroute, échangeur, rond-point en ville, rues de Paris, conduite libre.
 // Itinéraires réels sur la carte générée (monde europe) ; le camion roule le long de l'itinéraire jusqu'au point voulu.
-// Usage : node test/ingame-scenes.js <dossier> [--module <ingame.js>] [--w 1024 --h 1012] [--lisible 0|1]
+// Usage : node test/ingame-scenes.js <dossier> [--module <ingame.js>] [--w 1024 --h 1012] [--lisible 0|1] [--zoom <m/px>] [--nord]
 //   --lisible 0 : affichage détaillé (sans « Grande lisibilité », réglage par défaut de l'écran)
+//   --zoom, --nord : vue choisie avec les boutons de la carte de l'appli (zoom fixe, nord en haut)
 //   écrit scene_<nom>.txt et affiche le temps de construction de chaque scène.
 const fs = require('fs');
 const path = require('path');
@@ -16,6 +17,7 @@ const OUT = process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[
 const { InGame } = require(path.resolve(arg('--module', path.join(__dirname, '..', 'ingame.js'))));
 const W = +arg('--w', 1024), H = +arg('--h', 1012);
 const LISIBLE = arg('--lisible', '1') !== '0';
+const VIEW = { zoom: +arg('--zoom', 0) || null, north: process.argv.includes('--nord') };
 // heure du jeu des scènes : mercredi 14:05 (minutes depuis lundi 0 h), échelle de temps par défaut du jeu
 const GAME_TIME = 2 * 1440 + 14 * 60 + 5;
 
@@ -51,9 +53,9 @@ function along(r, s) {
   return { x: r.pts[2 * i] + dx * f, z: r.pts[2 * i + 1] + dz * f, hd };
 }
 
-function build(sc, big = LISIBLE) {
+function build(sc, big = LISIBLE, view = VIEW) {
   let state = null;
-  const ingame = new InGame({ mapdata, guidance, state: () => state, prefs: () => ({ big }) });
+  const ingame = new InGame({ mapdata, guidance, state: () => state, prefs: () => ({ big, ...view }) });
   guidance.stop();
   const r0 = guidance.start({ x: sc.to[0], z: sc.to[1], name: 'Test', source: 'user' }, { x: sc.from[0], z: sc.from[1], hd: 0 });
   if (!r0 || !r0.ok) throw new Error(`${sc.name} : pas d'itinéraire`);
@@ -76,7 +78,7 @@ function build(sc, big = LISIBLE) {
   const t0 = process.hrtime.bigint();
   for (let k = 0; k < 10; k++) scene = ingame.scene(W, H);
   const ms = Number(process.hrtime.bigint() - t0) / 1e6 / 10;
-  return { scene, ms };
+  return { scene, ms, ingame, state };
 }
 
 if (require.main === module) {

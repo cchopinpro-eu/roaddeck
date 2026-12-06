@@ -68,6 +68,17 @@ Pour revenir à l'affichage détaillé, l'un ou l'autre suffit :
 
 Aperçus : `node server/test/ingame-scenes.js <dossier> --lisible 0|1`.
 
+### Zoom et orientation depuis l'appli
+
+Les boutons de la carte de l'appli (vue Navigation) pilotent aussi l'écran de cabine, en même temps que la tablette (`POST /api/ingame/view`, gardé dans `data/settings.json`, le dernier appareil qui agit gagne) :
+
+- **zoom + / zoom −** : échelle fixe par paliers (0,35 · 0,5 · 0,7 · 1 · 1,4 · 2 · 2,8 · 4 m/px, de ≈ 180 m à ≈ 2 km de large dans la zone sûre), le premier appui part de l'échelle automatique du moment ; ni la vitesse ni l'approche d'une manœuvre ne la changent ensuite ;
+- **boussole** : nord en haut (camion au milieu de la zone libre, flèche tournée selon le cap) ou cap en haut, comme la carte de l'appli ;
+- **recentrer** : retour à l'échelle automatique (comportement par défaut) ;
+- **calques** et **itinéraire** : sans effet sur l'écran de cabine.
+
+Sans appui sur ces boutons, rien ne change (échelle automatique, cap en haut). Aperçus : `--zoom <m/px>` et `--nord` de `ingame-scenes.js`.
+
 ### Un écran physiquement plus grand ?
 
 La taille de l'écran est celle du modèle 3D de chaque intérieur. `/ui/gps.sii` n'est qu'une fenêtre de 256 × 256 qui montre le centre de `bare_map`, et aucun réglage du jeu ne l'agrandit. Le seul levier du jeu est le champ de vision (FOV) de la caméra intérieure, qui grossit tout.

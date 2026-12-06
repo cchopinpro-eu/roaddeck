@@ -23,7 +23,8 @@ for (const t of TESTS) {
 }
 
 const PORT = 8093, UDP = 30013;
-const senv = { ...env, ROADDECK_PORT: String(PORT), ROADDECK_UDP_PORT: String(UDP), ROADDECK_HTTPS_PORT: '0', ROADDECK_MAPGEN: '0', ROADDECK_PCVOICE: '0', ROADDECK_NAV_FILE: path.join(require('os').tmpdir(), `roaddeck-ci-nav-${process.pid}.json`) };
+const senv = { ...env, ROADDECK_PORT: String(PORT), ROADDECK_UDP_PORT: String(UDP), ROADDECK_HTTPS_PORT: '0', ROADDECK_MAPGEN: '0', ROADDECK_PCVOICE: '0', ROADDECK_NAV_FILE: path.join(require('os').tmpdir(), `roaddeck-ci-nav-${process.pid}.json`),
+  ROADDECK_SETTINGS_FILE: path.join(require('os').tmpdir(), `roaddeck-ci-settings-${process.pid}.json`) };
 console.log(`\n=== test/smoke.js (serveur de test sur le port ${PORT})`);
 const srv = spawn(process.execPath, ['index.js'], { cwd: DIR, env: senv, stdio: ['ignore', 'pipe', 'pipe'] });
 let out = '';
@@ -39,6 +40,7 @@ const up = () => new Promise((res) => http.get({ host: '127.0.0.1', port: PORT, 
     if (r.status !== 0) { failed.push('smoke'); console.log(out.split('\n').slice(-30).join('\n')); }
   }
   srv.kill();
+  try { require('fs').unlinkSync(senv.ROADDECK_SETTINGS_FILE); } catch {}
   console.log(failed.length ? `\nÉCHEC : ${failed.join(', ')}` : '\nTous les tests sans le jeu passent.');
   process.exit(failed.length ? 1 : 0);
 })();

@@ -8,6 +8,11 @@
 //                                                    lisible : réglage « Grande lisibilité » de roaddeck_screen.ini, 1 si absent)
 //   GET /ingame/info                                état (diagnostic)
 //
+// Vue pilotée depuis l'appli (boutons de la carte, POST /api/ingame/view de index.js, data/settings.json) :
+//   - zoom : null = échelle automatique (vitesse, classe de route, manœuvre : comportement par défaut) ; sinon échelle
+//     FIXE choisie par l'utilisateur parmi ZOOM_LEVELS (m/px d'une texture de 1024), jamais modifiée par le guidage ;
+//   - north : vrai = nord en haut (camion au centre de la zone libre, flèche tournée selon le cap) ; faux = cap en haut.
+//
 // Rendu « vrai GPS » (même identité que l'appli web : fond graphite, routes grises hiérarchisées, itinéraire orange
 // #ff8a1e, bandeau de manœuvre vert « panneau de direction » #0c6e4a) :
 //   - carte : tuiles RDT1 de data/map (README-format.md). Routes à leur largeur réelle (avec un minimum par classe),
@@ -86,6 +91,21 @@ const TRUCK_Y = 0.625;                                      // camion : aux 3/4 
 const FOLLOW_M = 2000;  // au-delà, le bandeau affiche « Suivez la route » (comme l'appli)
 // Grande lisibilité : facteurs de rapprochement de la carte, largeurs minimales des routes, position du camion
 const BIG = { zoomFast: 1.6, zoom: 1.8, truckY: 0.615, minW: { 3: 12, 4: 9.5, 5: 6.5, 6: 4 } };
+// Paliers du zoom choisi dans l'appli : m/px d'une texture de 1024 (zone sûre de 512 px : de ≈ 180 m à ≈ 2 km de
+// large ; au-delà la scène dépasserait 300 Ko), un rapport √2 entre deux paliers
+const ZOOM_LEVELS = [0.35, 0.5, 0.7, 1, 1.4, 2, 2.8, 4];
+const NORTH_Y = 0.55;   // nord en haut : camion au milieu de la zone libre (entre bandeau et ligne d'informations)
+
+// Palier voisin de l'échelle cur (m/px) : dir < 0 rapproche (zoom +), dir > 0 éloigne (zoom −)
+function stepZoom(cur, dir) {
+  const c = Number.isFinite(cur) && cur > 0 ? cur : 1;
+  let i = 0;
+  for (let j = 1; j < ZOOM_LEVELS.length; j++) if (Math.abs(Math.log(ZOOM_LEVELS[j] / c)) < Math.abs(Math.log(ZOOM_LEVELS[i] / c))) i = j;
+  // depuis une échelle automatique entre deux paliers : le premier pas va au palier dans le bon sens
+  if (dir < 0 && ZOOM_LEVELS[i] < c * 0.98) return ZOOM_LEVELS[i];
+  if (dir > 0 && ZOOM_LEVELS[i] > c * 1.02) return ZOOM_LEVELS[i];
+  return ZOOM_LEVELS[clamp(i + Math.sign(dir), 0, ZOOM_LEVELS.length - 1)];
+}
 
 const f1 = (v) => (Math.round(v * 10) / 10).toString();
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -402,7 +422,8 @@ class InGame {
    * @param {import('./mapdata').MapData} o.mapdata
    * @param {object} o.guidance  instance de Guidance (lecture seule : route, snapshot(), dest, router)
    * @param {() => object|null} o.state  état normalisé du camion (normalize() de index.js)
-   * @param {() => object} [o.prefs]  réglages de l'appli : { big } (« Grande lisibilité », vrai par défaut)
+   * @param {() => object} [o.prefs]  réglages de l'appli : { big } (« Grande lisibilité », vrai par défaut),
+   *   { zoom } (m/px fixe choisi avec les boutons, null = automatique), { north } (nord en haut, faux par défaut)
    */
   constructor({ mapdata, guidance, state, prefs }) {
     this.mapdata = mapdata;
@@ -451,7 +472,7 @@ class InGame {
       res.end(JSON.stringify({
         requests: this.requests, lastMsAgo: this.lastAt ? Date.now() - this.lastAt : null,
         lastBuildMs: Math.round(this.lastMs * 10) / 10, lastBytes: this.lastBytes, client: this.lastClient,
-        mpp: Math.round(this.mpp * 100) / 100, zoom: this.zoom, lisible: this.lisible, big: this.big, roadCls: this.roadCls, world: this.mapdata && this.mapdata.world,
+        mpp: Math.round(this.mpp * 100) / 100, zoom: this.zoom, view: this.view, lisible: this.lisible, big: this.big, roadCls: this.roadCls, world: this.mapdata && this.mapdata.world,
       }));
       return true;
     }
@@ -467,6 +488,12 @@ class InGame {
 
   // « Grande lisibilité » active : réglage de l'ini (transmis par la DLL) ET réglage de l'appli
   get big() { return this.lisible && (this.prefs() || {}).big !== false; }
+  // vue choisie dans l'appli : { zoom: m/px fixe ou null (automatique), north: nord en haut }
+  get view() {
+    const p = this.prefs() || {};
+    const z = +p.zoom;
+    return { zoom: Number.isFinite(z) && z > 0 ? clamp(z, ZOOM_LEVELS[0], ZOOM_LEVELS[ZOOM_LEVELS.length - 1]) : null, north: p.north === true };
+  }
 
   // Échelle cible (m/px, texture de 1024) : vitesse + classe de route, rapprochée avant une manœuvre en ville.
   // big : { avail } = px libres entre le camion et le bas du bandeau (grande lisibilité)
@@ -557,6 +584,7 @@ class InGame {
     const k = W / 1024;                  // tailles exprimées pour une texture de 1024 px de large
     const big = this.big;
     const B = big ? 1.4 : 1;             // épaississement des routes, de l'itinéraire et des repères
+    const view = this.view;
 
     const pos = st && st.pos;
     if (!pos || (!pos.x && !pos.z)) {
@@ -580,25 +608,27 @@ class InGame {
     // --- mise en page (grande lisibilité : bandeau haut de 150 px, camion plus haut, ligne d'informations dessous)
     const pad = (big ? 6 : 8) * k;
     const bannerH = big ? 150 * k : 0;
-    const truckY = big ? BIG.truckY : TRUCK_Y;
+    const truckY = view.north ? NORTH_Y : big ? BIG.truckY : TRUCK_Y;
 
     // --- échelle (lissée dans le temps : ~1,5 s)
     const spd = Math.abs(st.speedKmh || 0);
-    const target = this._targetMpp(spd, man, manDist, big ? { avail: Math.max(60, H * truckY - (S.y0 + pad + bannerH) - 20 * k) / k } : null);
+    // zoom choisi dans l'appli : échelle fixe (jamais écrasée par la vitesse ni l'approche d'une manœuvre)
+    const target = view.zoom || this._targetMpp(spd, man, manDist, big ? { avail: Math.max(60, H * truckY - (S.y0 + pad + bannerH) - 20 * k) / k } : null);
     const now = Date.now();
     const dt = this.lastT ? clamp((now - this.lastT) / 1000, 0.1, 1) : 1;
     this.lastT = now;
     this.mpp = this.mpp ? this.mpp + (target - this.mpp) * (1 - Math.exp(-dt / 1.5)) : target;
     const mpp = this.mpp / k;            // mètres par pixel de CETTE texture
 
-    // --- projection cap en haut : camion en (cx, cy)
+    // --- projection cap en haut (ou nord en haut : -z du jeu vers le haut) : camion en (cx, cy)
     const a = 2 * Math.PI * (pos.hd || 0);
     const fx = -Math.sin(a), fz = -Math.cos(a);          // avant du camion (monde)
     const rx = -fz, rz = fx;                              // droite du camion
+    const [ux, uz, vx, vz] = view.north ? [1, 0, 0, -1] : [rx, rz, fx, fz];   // axes de l'écran : droite, haut
     const cx = W / 2, cy = H * truckY;
     const proj = (x, z) => {
       const dx = x - pos.x, dz = z - pos.z;
-      return [cx + (dx * rx + dz * rz) / mpp, cy - (dx * fx + dz * fz) / mpp];
+      return [cx + (dx * ux + dz * uz) / mpp, cy - (dx * vx + dz * vz) / mpp];
     };
     const radius = Math.hypot(Math.max(cx, W - cx), Math.max(cy, H - cy)) * mpp + 30;   // m, toute l'image
     const ptsCmd = (p, minStep, close) => {
@@ -770,7 +800,9 @@ class InGame {
       const s = (big ? 1.75 : 1.3) * k;
       out.push(`C 0b0d10ff ${f1(cx)} ${f1(cy)} ${f1(15.5 * s + 1.2 * k)}`);
       out.push(`C ffffffff ${f1(cx)} ${f1(cy)} ${f1(15.5 * s)}`);
-      const tri = [[0, -10.5], [8, 8.5], [0, 4.2], [-8, 8.5]].map(([u, v]) => [cx + u * s, cy + v * s]);
+      // flèche tournée selon le cap du camion à l'écran (vers le haut en mode cap en haut)
+      const sfx = fx * ux + fz * uz, sfy = -(fx * vx + fz * vz), srx = rx * ux + rz * uz, sry = -(rx * vx + rz * vz);
+      const tri = [[0, -10.5], [8, 8.5], [0, 4.2], [-8, 8.5]].map(([u, v]) => [cx + (u * srx - v * sfx) * s, cy + (u * sry - v * sfy) * s]);
       out.push(`P ${COL.truck} 4 ${flat(tri)}`);
     }
 
@@ -918,4 +950,4 @@ class InGame {
   }
 }
 
-module.exports = { InGame, parseRdt, maneuverIcon, fmtDist };
+module.exports = { InGame, parseRdt, maneuverIcon, fmtDist, stepZoom, ZOOM_LEVELS };

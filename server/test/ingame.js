@@ -7,7 +7,7 @@ const path = require('path');
 const { MapData } = require('../mapdata');
 const { Router } = require('../router');
 const { Guidance } = require('../guidance');
-const { InGame, fmtDist } = require('../ingame');
+const { InGame, fmtDist, stepZoom, ZOOM_LEVELS } = require('../ingame');
 
 let fails = 0;
 const ok = (cond, msg) => { console.log(`${cond ? 'OK   ' : 'ECHEC'} ${msg}`); if (!cond) fails++; };
@@ -177,6 +177,35 @@ for (const sc of SCENES) {
   q('w=1024&h=1012&lisible=1'); prefBig = false; const a3 = ig.big;
   ok(a1 && !a2 && !a3, 'grande lisibilité : active par défaut, coupée par lisible=0 ou par le réglage de l’appli');
 }
+
+// 3 ter. vue pilotée par les boutons de la carte de l'appli : zoom fixe par paliers, nord en haut
+{
+  ok(stepZoom(1, -1) === 0.7 && stepZoom(1, 1) === 1.4 && stepZoom(1.2, -1) === 1 && stepZoom(1.2, 1) === 1.4 &&
+    stepZoom(ZOOM_LEVELS[0], -1) === ZOOM_LEVELS[0] && stepZoom(ZOOM_LEVELS[ZOOM_LEVELS.length - 1], 1) === ZOOM_LEVELS[ZOOM_LEVELS.length - 1] && stepZoom(0, -1) === 0.7,
+    `paliers de zoom (${ZOOM_LEVELS.join(' / ')} m/px), bornés`);
+  const auto = SCENES.filter((x) => ['autoroute', 'rondpoint'].includes(x.name)).map((sc) => build(sc, true, {}));
+  const fixed = SCENES.filter((x) => ['autoroute', 'rondpoint'].includes(x.name)).map((sc) => build(sc, true, { zoom: 0.7 }));
+  ok(Math.abs(auto[0].ingame.mpp - auto[1].ingame.mpp) > 0.2 && fixed.every((r) => Math.abs(r.ingame.mpp - 0.7) < 0.01),
+    `zoom choisi gardé (ni vitesse ni manœuvre ne l'écrasent) : auto ${auto.map((r) => r.ingame.mpp.toFixed(2)).join(' / ')}, choisi ${fixed.map((r) => r.ingame.mpp.toFixed(2)).join(' / ')} m/px`);
+  for (const sc of SCENES.filter((x) => x.name === 'rondpoint' || x.name === 'libre')) {
+    const r = build(sc, true, { north: true });
+    const cs = check(r.scene, W, H);
+    const tri = r.scene.split('\n').find((l) => l.startsWith('P ff7a00ff 4 '));
+    const t = tri ? tri.split(' ').slice(3).map(Number) : [];
+    const cx = (t[2] + t[6]) / 2, cy = (t[3] + t[7]) / 2;   // milieu de la base de la flèche
+    const a = 2 * Math.PI * r.state.pos.hd, ex = -Math.sin(a), ez = -Math.cos(a);   // cap (monde) ; nord en haut : écran = (x, z)
+    const dx = t[0] - cx, dy = t[1] - cy, L = Math.hypot(dx, dy) || 1;
+    const err = (Math.acos(clampN((dx * ex + dy * ez) / L)) * 180) / Math.PI;
+    const ys = t.filter((_, j) => j % 2 === 1);
+    ok(cs.bad === 0 && tri && err < 3 && Math.min(...ys) > H * 0.29 && Math.max(...ys) < H * 0.71,
+      `nord en haut « ${sc.name} » : flèche du camion orientée selon le cap (écart ${err.toFixed(1)}°), dans la zone sûre`);
+  }
+  // l'API du serveur : ?zoom= de l'ini sans effet sur un zoom choisi ; /ingame/info expose la vue
+  const ig = new InGame({ mapdata, guidance, state: () => null, prefs: () => ({ zoom: 99, north: true }) });
+  ok(ig.view.zoom === ZOOM_LEVELS[ZOOM_LEVELS.length - 1] && ig.view.north === true && new InGame({ mapdata, guidance, state: () => null }).view.zoom === null,
+    'vue : zoom borné aux paliers, automatique par défaut');
+}
+function clampN(v) { return Math.max(-1, Math.min(1, v)); }
 
 // 4. temps de construction
 const t0 = process.hrtime.bigint();
