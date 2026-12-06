@@ -43,6 +43,7 @@ const JSON_OUT = opt('--json');
 const SHOW_TRIP = args.includes('--trajets');
 const { Router, pointAt, angleDeg } = require(ROUTER);
 const { decodeRdg } = require(path.join(__dirname, '..', 'rdgraph'));
+const { islandShape } = require(path.join(__dirname, '..', 'roundshape'));
 const hdOf = (dx, dz) => { let h = Math.atan2(-dx, -dz) / (2 * Math.PI); if (h < 0) h += 1; return h; };
 const TURN_TYPES = new Set(['left', 'right', 'sharp-left', 'sharp-right', 'uturn']);
 const ROUND_TITLE = /\/(round_temp)\/|(^|[_/])(round|roundabout)([_.]|$)/;
@@ -81,7 +82,8 @@ function analyse(world, opts = {}) {
   g.edges.forEach((e) => {
     if (!e.flags.is_prefab) return;
     const k = String(e.next_prefab);
-    let z = zz.get(k); if (!z) zz.set(k, (z = { n: 0, z: 0, nodes: new Set(), lens: [] }));
+    let z = zz.get(k); if (!z) zz.set(k, (z = { n: 0, z: 0, nodes: new Set(), lens: [], paths: [] }));
+    z.paths.push(e.flat);
     const zg = zigzag(e.flat);
     z.n++; if (zg) z.z++; if (zg === 2) z.loop = true; z.nodes.add(e.from); z.nodes.add(e.to);
     let L = 0; for (let i = 2; i < e.flat.length; i += 2) L += Math.hypot(e.flat[i] - e.flat[i - 2], e.flat[i + 1] - e.flat[i - 1]);
@@ -93,7 +95,10 @@ function analyse(world, opts = {}) {
     if (!z) continue;
     const t = p.title || '';
     const nonRoad = /gas|fuel|service|parking|depot|company|garage|dealer|bus_station|ports?\/|border|tollgate/.test(t);
-    if ((ROUND_TITLE.test(t) && !NOT_ROUND_TITLE.test(t)) || (!nonRoad && z.nodes.size >= 3 && z.n >= 3 && (z.z / z.n >= 0.6 || z.loop) && z.lens.sort((a, b) => a - b)[z.lens.length >> 1] < 200)) trueRound.add(String(p.id));
+    if ((ROUND_TITLE.test(t) && !NOT_ROUND_TITLE.test(t)) || (!nonRoad && z.nodes.size >= 3 && z.n >= 3 && (z.z / z.n >= 0.6 || z.loop) && z.lens.sort((a, b) => a - b)[z.lens.length >> 1] < 200 &&
+      // îlot central d'au moins 5 m de rayon (un carrefour « en zigzag » sans îlot, ex. un_idf/inv_idf_00006, n'est pas un
+      // rond-point : voir server/roundshape.js)
+      (() => { const sh = islandShape(z.paths); return sh.round && sh.r >= 5; })())) trueRound.add(String(p.id));
   }
   const r = new Router();
   r.load(buf);
@@ -221,7 +226,11 @@ function analyse(world, opts = {}) {
       const rev = r.eFrom[f] === r.eTo[e] && r.eTo[f] === r.eFrom[e];
       const median = isPf(e) && isPf(f) && r.ePrefab[e] === r.ePrefab[f] && r.nodeMixed[r.eTo[e]];
       let deadEnd = true; // impasse (fin de route) : le demi-tour est obligatoire
-      for (let q = r.out.start[r.eTo[e]]; q < r.out.start[r.eTo[e] + 1]; q++) if (r.eTo[r.out.list[q]] !== r.eFrom[e]) deadEnd = false;
+      // (y compris une route qui finit dans un carrefour dont les autres bras ne mènent nulle part)
+      for (let q = r.out.start[r.eTo[e]]; q < r.out.start[r.eTo[e] + 1]; q++) {
+        const f2 = r.out.list[q];
+        if (r.eTo[f2] !== r.eFrom[e] && (!r._reach || r._reach(f2))) deadEnd = false;
+      }
       if (!deadEnd && ((rev && isPf(e) && isPf(f) && r.nodeMixed[r.eTo[e]]) || (rev && !isPf(e) && fast(cls[e])) || (median && !trueRound.has(r.ePrefab[e])))) {
         let c = 0; for (let q = k; q >= 0; q--) if (!isPf(ids[q])) { c = cls[ids[q]]; break; }
         if (fast(c) || !isPf(e)) {

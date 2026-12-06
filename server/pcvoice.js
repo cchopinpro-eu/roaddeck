@@ -123,6 +123,7 @@ class PcVoice {
     this.enabled = opts.enabled || (() => true);
     this.volume = opts.volume || (() => 100);
     this.log = opts.log || (() => {});
+    this.trace = opts.trace || null;     // trace(texte, ms) à chaque lecture (vérification de l'ordre : vtc-sim)
     this.queue = [];
     this.cur = null;
     this.token = 0;
@@ -162,15 +163,49 @@ class PcVoice {
     return true;
   }
 
-  speak(text, urgent) {
-    if (urgent) this.interrupt();
-    const job = { text, file: this.tts.synth(text).then((f) => this.prepare(f)) };
+  // Annonce d'un autre module (RoadDeck VTC) : en direct seulement, voix PC activée, même file d'attente que le GPS.
+  // opts : { voice (voix Piper, sinon celle du GPS), rate (hauteur et débit : 0,9 à 1,1, WAV relu plus lent ou plus
+  // vite), keep (protégée : une annonce urgente du GPS attend la fin de cette phrase au lieu de l'effacer) }
+  announce(text, urgent, opts) {
+    if (!this.active || !this.isLive()) return false;
+    this.speak(text, urgent, opts);
+    return true;
+  }
+  // Son court (WAV PCM 16 bits : sonnerie, portière), dans la même file d'attente ; urgent : avant les annonces en
+  // attente ; opts.keep : protégé comme une réplique de client (porte -> « Bonjour ! » -> consigne du GPS)
+  sound(file, urgent, opts = {}) {
+    if (!this.active || !this.isLive() || !file) return false;
+    const job = { text: `[son] ${path.basename(file)}`, file: this.prepare(file), keep: !!opts.keep };
+    job.file.catch(() => {});
+    if (urgent) this.queue.unshift(job); else this.queue.push(job);
+    this.pump();
+    return true;
+  }
+
+  speak(text, urgent, opts = {}) {
+    // urgent : coupe et efface tout, SAUF les éléments protégés (portière et répliques du client), qui passent avant
+    if (urgent) this.interrupt(false);
+    const voice = opts.voice && this.tts.voices && this.tts.voices.has && this.tts.voices.has(opts.voice) ? opts.voice : undefined;
+    const job = { text, file: this.tts.synth(text, voice).then((f) => this.prepare(f, opts.rate)), keep: !!opts.keep };
     job.file.catch(() => {});
     this.queue.push(job);
     this.pump();
   }
 
-  interrupt() {
+  // all = false : garde la phrase protégée en cours et celles en attente (ordre conservé)
+  interrupt(all = true) {
+    if (!all && ((this.cur && this.cur.keep) || this.queue.some((j) => j.keep))) {
+      this.queue = this.queue.filter((j) => j.keep);
+      if (this.cur && !this.cur.keep) {
+        this.token++;
+        clearTimeout(this.timer);
+        try { this.player.stop(); } catch {}
+        this.cur = null;
+        if (this.wake) { const w = this.wake; this.wake = null; w(); }
+        this.pump();
+      }
+      return;
+    }
     this.queue = [];
     this.token++;
     clearTimeout(this.timer);
@@ -191,6 +226,7 @@ class PcVoice {
         if (!mine()) return;
         await this.player.play(file);
         if (!mine()) return;
+        if (this.trace) this.trace(job.text, ms);
         this.stats.spoken++;
         this.stats.last = job.text;
         this.stats.lastAt = new Date().toISOString();
@@ -206,24 +242,36 @@ class PcVoice {
       });
   }
 
-  // WAV prêt à jouer, au volume réglé : { file, ms }
-  async prepare(file) {
+  // WAV prêt à jouer, au volume réglé : { file, ms } ; rate (0,85 à 1,15) : relu plus lent (plus grave) ou plus vite
+  // (plus aigu) en changeant la fréquence d'échantillonnage de l'en-tête (timbre d'un client)
+  async prepare(file, rate) {
     const buf = await fs.promises.readFile(file);
     const info = wavInfo(buf);
     const vol = Math.max(0, Math.min(100, Math.round(+this.volume() || 0)));
-    if (!info || vol >= 100 || info.bits !== 16 || info.format !== 1 || !this.cacheDir) return { file, ms: info ? info.ms : 3000 };
-    const out = path.join(this.cacheDir, `${path.basename(file, '.wav')}-v${vol}.wav`);
+    const rk = Number.isFinite(+rate) && rate > 0 ? Math.max(0.85, Math.min(1.15, +rate)) : 1;
+    const rTag = Math.round(rk * 100);
+    if (!info || (vol >= 100 && rTag === 100) || info.bits !== 16 || info.format !== 1 || !this.cacheDir) return { file, ms: info ? info.ms : 3000 };
+    const out = path.join(this.cacheDir, `${path.basename(file, '.wav')}-v${vol}${rTag !== 100 ? `-r${rTag}` : ''}.wav`);
     if (!fs.existsSync(out)) {
       const copy = Buffer.from(buf);
       const k = vol / 100;
       const end = info.data.off + info.data.size - 1;
-      for (let i = info.data.off; i < end; i += 2) copy.writeInt16LE(Math.round(copy.readInt16LE(i) * k), i);
+      if (k !== 1) for (let i = info.data.off; i < end; i += 2) copy.writeInt16LE(Math.round(copy.readInt16LE(i) * k), i);
+      if (rTag !== 100) {
+        // en-tête « fmt » : fréquence et débit
+        let off = 12;
+        while (off + 8 <= copy.length) {
+          const id = copy.toString('ascii', off, off + 4), size = copy.readUInt32LE(off + 4);
+          if (id === 'fmt ') { copy.writeUInt32LE(Math.round(info.rate * rk), off + 12); copy.writeUInt32LE(Math.round(info.byteRate * rk), off + 16); break; }
+          off += 8 + size + (size & 1);
+        }
+      }
       await fs.promises.mkdir(this.cacheDir, { recursive: true });
       const tmp = out + `.${process.pid}.tmp`;
       await fs.promises.writeFile(tmp, copy);
       await fs.promises.rename(tmp, out).catch(() => {});
     }
-    return { file: out, ms: info.ms };
+    return { file: out, ms: Math.round(info.ms / (rTag / 100)) };
   }
 
   info() {

@@ -67,7 +67,7 @@ index 08e8dc7..26b00ed 100644
          [DllImport("libdeflate")]
          public static extern libdeflate_gdeflate_decompressor libdeflate_alloc_gdeflate_decompressor();
 diff --git a/TsMap/Map/Overlays/MapOverlayManager.cs b/TsMap/Map/Overlays/MapOverlayManager.cs
-index e3058dc..aeba8e6 100644
+index e3058dc..b71568a 100644
 --- a/TsMap/Map/Overlays/MapOverlayManager.cs
 +++ b/TsMap/Map/Overlays/MapOverlayManager.cs
 @@ -1,4 +1,4 @@
@@ -88,20 +88,28 @@ index e3058dc..aeba8e6 100644
          {
              var overlayImage = GetOrCreateOverlayImage(overlayName, overlayType);
              if (overlayImage == null || !overlayImage.Valid) return null;
-@@ -22,6 +27,8 @@ namespace TsMap.Map.Overlays
+@@ -22,6 +27,16 @@ namespace TsMap.Map.Overlays
              return new MapOverlay(overlayImage, overlayType, overlayName);
          }
  
 +        public static bool DisableImages = true; // RoadDeck
 +
++        // RoadDeck : overlays relevés sans leurs images (nom, type, position, origine, zoom de visibilité)
++        public class Rec { public string Name, TypeName; public OverlayType Type; public float X, Z; public byte Dlc, Zoom; public bool Secret; public TsMap.TsItem.TsItem Item; }
++        public static readonly ConcurrentBag<Rec> Recorded = new ConcurrentBag<Rec>();
++        public static void Record(string name, OverlayType type, float x, float z, string typeName, byte dlc, bool secret, byte zoom = 0, TsMap.TsItem.TsItem item = null)
++        {
++            if (!string.IsNullOrEmpty(name)) Recorded.Add(new Rec { Name = name, Type = type, X = x, Z = z, TypeName = typeName, Dlc = dlc, Secret = secret, Zoom = zoom, Item = item });
++        }
++
          internal void AddOverlay(MapOverlay overlay)
          {
              _overlays.Add(overlay);
-@@ -30,6 +37,7 @@ namespace TsMap.Map.Overlays
+@@ -30,6 +45,7 @@ namespace TsMap.Map.Overlays
          internal bool AddOverlay(string overlayName, OverlayType overlayType, float posX, float posY,
              string typeName, byte dlcGuard, bool isSecret = false)
          {
-+            if (DisableImages) return true; // RoadDeck : pas d'images d'overlay (textures inutiles pour l'export)
++            if (DisableImages) { Record(overlayName, overlayType, posX, posY, typeName, dlcGuard, isSecret); return true; } // RoadDeck : pas d'images d'overlay (textures inutiles pour l'export)
              var overlay = CreateOverlay(overlayName, overlayType);
  
              if (overlay == null) return false;
@@ -133,6 +141,24 @@ index e7d80eb..a3e8d2b 100644
              _prefabUid = MemoryHelper.ReadUInt64(Sector.Stream, fileOffset += 0x05 + 0x08); // 0x05(flags) + 0x08(linked_city_name)
  
              _companyNameToken = MemoryHelper.ReadUInt64(Sector.Stream, fileOffset += 0x08); // 0x08(_prefabUid)
+diff --git a/TsMap/TsItem/TsMapOverlayItem.cs b/TsMap/TsItem/TsMapOverlayItem.cs
+index 4794af4..303ef46 100644
+--- a/TsMap/TsItem/TsMapOverlayItem.cs
++++ b/TsMap/TsItem/TsMapOverlayItem.cs
+@@ -1,4 +1,4 @@
+-﻿using System.Collections.Generic;
++using System.Collections.Generic;
+ using System.IO;
+ using TsMap.Common;
+ using TsMap.Helpers;
+@@ -109,6 +109,7 @@ namespace TsMap.TsItem
+                 return;
+             }
+ 
++            if (MapOverlayManager.DisableImages) { MapOverlayManager.Record(_overlayName, _type, node.X, node.Z, "Overlay", DlcGuard, _isSecret, _zoomLevelVisibility, this); return; } // RoadDeck
+             var overlay = Sector.Mapper.OverlayManager.CreateOverlay(_overlayName, _type);
+ 
+             if (overlay == null)
 diff --git a/TsMap/TsItem/TsPrefabItem.cs b/TsMap/TsItem/TsPrefabItem.cs
 index 0cdf698..01090a5 100644
 --- a/TsMap/TsItem/TsPrefabItem.cs
@@ -145,6 +171,24 @@ index 0cdf698..01090a5 100644
              if (Prefab?.PrefabNodes == null) return;
  
              var mapPointOrigin = Prefab.PrefabNodes[Origin];
+diff --git a/TsMap/TsItem/TsTriggerItem.cs b/TsMap/TsItem/TsTriggerItem.cs
+index 0db9bef..4d9a1e9 100644
+--- a/TsMap/TsItem/TsTriggerItem.cs
++++ b/TsMap/TsItem/TsTriggerItem.cs
+@@ -1,4 +1,4 @@
+-﻿using System.IO;
++using System.IO;
+ using TsMap.Common;
+ using TsMap.Helpers;
+ using TsMap.Helpers.Logger;
+@@ -26,6 +26,7 @@ namespace TsMap.TsItem
+ 
+         private void CreateMapOverlay()
+         {
++            if (MapOverlayManager.DisableImages) { MapOverlayManager.Record("parking_ico", OverlayType.Map, X, Z, "Parking", DlcGuard, _isSecret, 0, this); return; } // RoadDeck
+             Sector.Mapper.OverlayManager.AddOverlay("parking_ico", OverlayType.Map, X, Z, "Parking", DlcGuard, _isSecret);
+         }
+ 
 diff --git a/TsMap/TsNode.cs b/TsMap/TsNode.cs
 index 1e76e57..639181f 100644
 --- a/TsMap/TsNode.cs

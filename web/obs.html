@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RoadDeck — overlay OBS</title>
+  <!-- Overlay pour OBS (pack « obs ») : Source navigateur, 1920 × 1080, fond transparent. Réglages : docs/obs.md -->
+  <link rel="stylesheet" href="fonts/fonts.css">
+  <link rel="stylesheet" href="obs.css">
+</head>
+<body>
+  <div class="stage" id="stage">
+    <div class="corner tl" data-corner="tl"></div>
+    <div class="corner tc" data-corner="tc"></div>
+    <div class="corner tr" data-corner="tr"></div>
+    <div class="corner bl" data-corner="bl"></div>
+    <div class="corner bc" data-corner="bc"></div>
+    <div class="corner br" data-corner="br"></div>
+
+    <!-- Prochaine manœuvre du GPS -->
+    <section class="w w-maneuver hidden" data-w="maneuver">
+      <div class="man-main"><div class="man-arrow" id="oManArrow"></div><div class="man-txt"><div class="man-dist" id="oManDist">--</div><div class="man-text" id="oManText"></div></div></div>
+      <div class="man-dir hidden" id="oManDir"></div>
+      <div class="man-foot" id="oManFoot"></div>
+    </section>
+
+    <!-- Vitesse et limite -->
+    <section class="w w-speed hidden" data-w="speed">
+      <div class="spd"><b id="oSpeed">0</b><small>km/h</small></div>
+      <div class="limit hidden" id="oLimit"><span id="oLimitV">--</span></div>
+      <div class="cruise hidden" id="oCruise"></div>
+    </section>
+
+    <!-- Mini-carte : itinéraire, trace, camion (cap en haut) -->
+    <section class="w w-map hidden" data-w="map">
+      <canvas id="oMap" width="400" height="400"></canvas>
+      <div class="map-n" aria-hidden="true"><svg viewBox="0 0 40 40" id="oMapNeedle"><path d="M20 5l6 15H14z" fill="#ff453a"/><path d="M20 35l-6-15h12z" fill="#a4acb7"/></svg></div>
+    </section>
+
+    <!-- Course VTC en cours -->
+    <section class="w w-vtc hidden" data-w="vtc">
+      <div class="vtc-head"><span class="dot" id="oVtcDot"></span><span id="oVtcStep">Course VTC</span><span class="grow"></span><b id="oVtcFare"></b></div>
+      <div class="vtc-client" id="oVtcClient"></div>
+      <div class="vtc-dest" id="oVtcDest"></div>
+    </section>
+
+    <!-- Gains du jour (VTC) -->
+    <section class="w w-today hidden" data-w="today">
+      <div class="lbl">Aujourd’hui · net</div>
+      <b id="oToday">0,00 €</b>
+      <small id="oTodaySub"></small>
+    </section>
+
+    <div class="notice hidden" id="oNotice"></div>
+  </div>
+  <script src="obs.js"></script>
+</body>
+</html>

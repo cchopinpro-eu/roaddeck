@@ -1,6 +1,6 @@
 ﻿# RoadDeck Screen - construction complète (Windows PowerShell 5.1+). N'installe RIEN dans le jeu.
 #
-#   powershell -ExecutionPolicy Bypass -File build.ps1 [-Version 1.1.0] [-TestUrl http://127.0.0.1:8080/ingame/scene.txt] [-SansTests]
+#   powershell -ExecutionPolicy Bypass -File build.ps1 [-Version 1.0.0] [-TestUrl http://127.0.0.1:8080/ingame/scene.txt] [-SansTests]
 #
 # Étapes :
 #  1. plugin\build.bat : roaddeck_screen.dll + hooktest.exe (Visual Studio, même outillage que plugin\build.bat) ;
@@ -10,7 +10,7 @@
 #     conduite libre : ..\server\test\ingame-scenes.js) avec leur temps de dessin, aperçus dans build\preview ;
 #  4. paquet joueur build\RoadDeck_Screen_<version>.zip (mod + plugin + installeur + LISEZMOI).
 param(
-    [string]$Version = "1.1.0",
+    [string]$Version = "1.0.0",
     [string]$TestUrl = "http://127.0.0.1:8080/ingame/scene.txt",
     [switch]$SansTests
 )
@@ -34,6 +34,9 @@ if (-not $SansTests) {
     Step "3. Tests hors jeu"
     & (Join-Path $pluginBuild "hooktest.exe") hook $TestUrl (Join-Path $build "test_texture_relue.png")
     if ($LASTEXITCODE) { throw "hooktest : échec (voir ci-dessus)" }
+    # téléphone VTC (texture signature 512 x 1008 du mod RoadDeck HUD) : écran du serveur ou écran hors ligne
+    & (Join-Path $pluginBuild "hooktest.exe") phone $TestUrl (Join-Path $build "test_telephone_relu.png") 1
+    if ($LASTEXITCODE) { throw "hooktest phone : échec (voir ci-dessus)" }
     $scenes = Join-Path $build "scenes"
     Push-Location (Join-Path $root "..\server")
     try {

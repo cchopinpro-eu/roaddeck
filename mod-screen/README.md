@@ -79,11 +79,11 @@ Les boutons de la carte de l'appli (vue Navigation) pilotent aussi l'écran de c
 
 Sans appui sur ces boutons, rien ne change (échelle automatique, cap en haut). Aperçus : `--zoom <m/px>` et `--nord` de `ingame-scenes.js`.
 
-### HUD de pare-brise compatible (facultatif)
+### HUD du pare-brise affiché ou masqué depuis l'appli
 
-Le bouton **HUD pare-brise** (sous les boutons de la carte, vue Navigation) affiche ou masque en direct un HUD d'accessoire projeté sur le pare-brise, **à condition d'utiliser un HUD compatible** (mod d'accessoire personnel, non fourni avec RoadDeck). **Sans HUD compatible, ce bouton n'a aucun effet en jeu.** L'état est gardé dans `data/settings.json` (`ingameHud`) et diffusé à tous les appareils ; le dernier qui appuie gagne. Par défaut, le HUD est affiché.
+Le bouton **HUD pare-brise** (sous les boutons de la carte, vue Navigation) affiche ou masque en direct le HUD vitesse projeté sur le pare-brise par le mod RoadDeck HUD (non publié). L'état est gardé dans `data/settings.json` (`ingameHud`) et diffusé à tous les appareils ; le dernier qui appuie gagne. Par défaut, le HUD est affiché.
 
-- **HUD compatible** : son UI se termine par une image plein cadre, posée au-dessus du reste du HUD. Elle pointe vers une texture « signature » de **1008 × 16** px (`B8G8R8A8_UNORM_SRGB`, 1 mip), entièrement transparente dans le mod. Sans la DLL, le HUD s'affiche donc comme avant. Seule la zone couverte par cette image est masquée.
+- **Mod HUD** : l'UI du HUD se termine par une image plein cadre, `/material/ui/roaddeck_hud/mask.mat`. Elle pointe vers une 2e texture « signature » de **1008 × 16** px (`B8G8R8A8_UNORM_SRGB`, 1 mip), entièrement transparente dans le mod. Sans la DLL, le HUD s'affiche donc comme avant. Seule la bande HUD est couverte : l'écran GPS de la W124 n'est pas touché.
 - **DLL** : quand le jeu crée cette texture, la DLL la remplace par une texture partagée (comme l'écran GPS) et la remplit :
   - en transparent quand le HUD est affiché ;
   - en noir opaque quand il est masqué : le noir est invisible sur le verre au matériau additif.
@@ -91,6 +91,24 @@ Le bouton **HUD pare-brise** (sous les boutons de la carte, vue Navigation) affi
 - **Repli** : si le serveur est injoignable (2 échecs de suite) ou s'il est trop ancien (pas d'en-tête), le HUD est réaffiché.
 - **Journal** : `HUD du pare-brise branche (texture masque 1)`, puis `HUD du pare-brise masque` / `affiche` à chaque changement.
 - **Test hors jeu** : `hooktest.exe hud <url scene.txt> <secondes> [ecran]` affiche les changements d'alpha du masque relu par le « jeu » pendant que l'on bascule l'état sur le serveur (par exemple `0>255>0`).
+
+### Téléphone du mode VTC et raccourcis Accepter / Refuser
+
+Le mod RoadDeck HUD (non publié) pose, dans la W124, un téléphone sur support pincé sur l'aérateur gauche de la planche. Son écran affiche l'appli chauffeur RoadDeck VTC (`docs/vtc.md`) en direct.
+
+- **Mod HUD** : la dalle du téléphone (6,6 × 13 cm) a un matériau 3D `eut2.unlit.tex` qui pointe directement vers `/vehicle/truck/upgrade/roaddeck_hud/phone.tobj`, sans passer par l'UI. C'est une 3e texture « signature » de **512 × 1008** px (`B8G8R8A8_UNORM_SRGB`, non compressée, chaîne de mips complète). Sans la DLL, on y voit une image d'attente « RoadDeck VTC – en attente du plugin ».
+- **DLL** : la texture est reconnue en 512 × 1008 ou en 256 × 504 (qualité des textures réduite), avec 1 mip ou la chaîne complète. Un fil dédié lit `GET /ingame/phone.txt?w=512&h=1008` (scène RDS1 portrait, même moteur de rendu que l'écran GPS) jusqu'à 5 fois par seconde. Il ne redessine et ne renvoie l'image au GPU que si la scène a changé, puis régénère les mips.
+- **Hors ligne** : serveur injoignable, route absente (404) ou réponse qui n'est pas du RDS1. Le téléphone affiche alors « RoadDeck VTC – hors ligne » avec la cause, et la DLL réessaie toutes les 2 s.
+- **Raccourcis** : un 3e fil lit le clavier toutes les 20 ms (`GetAsyncKeyState`). Seul l'appui compte (front montant) : une touche maintenue n'envoie qu'une action, et deux actions sont espacées d'au moins 400 ms. Rien n'est envoyé si la fenêtre du jeu n'est pas au premier plan. L'action part en `POST /api/vtc/accept` ou `/decline` (corps `{"source":"raccourci"}`) sur ce fil, jamais dans le rendu du jeu, puis le téléphone se met à jour tout de suite.
+  - Par défaut : **pavé numérique +** pour accepter et **pavé numérique −** pour refuser. Dans ETS2, ces touches ne servent qu'à la caméra de développement, inactive en jeu normal. Vérifiez quand même dans Options > Commandes qu'elles ne sont liées à rien.
+  - **Bouton du volant** : `accept_joy=1:5` dans `[vtc]` (manette 1, bouton 5, numéros de `joy.cpl`). Le bouton est lu directement par la DLL (`joyGetPosEx`), sans logiciel tiers. Choisissez un bouton libre dans ETS2, sinon il agit aussi dans le jeu. Autre solution : faire émettre la touche Num+ par le logiciel du volant (G HUB, Thrustmaster, Fanatec, JoyToKey).
+- **Réglages** (`roaddeck_screen.ini`, section `[vtc]`) : `phone_url`, `api_url`, `phone_fps`, `phone_flip`, `hotkeys`, `focus_only`, `accept_key`, `decline_key`, `accept_joy`, `decline_joy`. Les adresses vides reprennent le serveur de `url`.
+  - `phone_flip=1` retourne l'image si elle apparaît à l'envers en jeu.
+- **Journal** : `telephone VTC branche (texture 512x1008, 10 mip(s) demande(s), n. 1)`, `telephone VTC : scene du serveur affichee`, puis `VTC : accepter (raccourci) -> HTTP 200` à chaque action.
+- **Tests hors jeu** :
+  - `hooktest.exe phone <url scene.txt> <png> [s]` : texture partagée, image du serveur relue, pas de réécriture tant que la scène ne change pas, variante 256 × 504, variante 512 × 1008 à 3 mips ignorée, écran GPS toujours reconnu.
+  - `hooktest.exe touches <url scene.txt>` : appuis simulés (le vrai clavier n'est pas touché), une seule action pour un appui maintenu, aucune action si la fenêtre du jeu n'est pas au premier plan, requêtes directes.
+  - `hooktest.exe phoneoff <png> <0|404|1>` : écran hors ligne.
 
 ### Un écran physiquement plus grand ?
 
@@ -154,7 +172,7 @@ Tests hors jeu :
 1. **Serveur.** Redémarrez le serveur RoadDeck (`stop.bat`, puis `start.bat`) : la route `/ingame/` est nouvelle.
    - Contrôle : `http://127.0.0.1:8080/ingame/scene.txt` commence par `RDS1 1024 1012`.
    - `http://127.0.0.1:8080/ingame/info` montre le nombre de requêtes.
-2. **Installation.** Jeu fermé, décompressez `build/RoadDeck_Screen_1.1.0.zip` et lancez `Installer.bat`. Il copie :
+2. **Installation.** Jeu fermé, décompressez `build/RoadDeck_Screen_1.0.0.zip` et lancez `Installer.bat`. Il copie :
    - la DLL dans `C:\Games\Euro Truck Simulator 2\bin\win_x64\plugins` ;
    - le `.scs` dans `Documents\Euro Truck Simulator 2\mod`.
    - Vous pouvez aussi copier ces deux fichiers à la main.
@@ -171,7 +189,7 @@ Tests hors jeu :
    ```
    [zipfs] RoadDeck_Screen.scs: Created, … entries
    loading 'roaddeck_screen' '…/bin/win_x64/plugins/roaddeck_screen.dll'
-   [RoadDeck Screen] version 1.1.0 (eut2) : serveur http://127.0.0.1:8080/ingame/scene.txt, 10 images/s, ecran 1024x1012
+   [RoadDeck Screen] version 1.0.0 (eut2) : serveur http://127.0.0.1:8080/ingame/scene.txt, 10 images/s, ecran 1024x1012
    [RoadDeck Screen] hook D3D11 pose ; en attente de l'ecran GPS (mod RoadDeck Screen actif ?)
    [RoadDeck Screen] peripherique D3D11 de RoadDeck cree sur <votre carte graphique>
    [RoadDeck Screen] texture partagee 1024x1012 BGRA avec mips prete

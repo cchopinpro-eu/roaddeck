@@ -1,0 +1,15 @@
+{
+  "name": "roaddeck-leaderboard-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "RoadDeck VTC : classement en ligne facultatif et anonyme des meilleures journées",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "license": "GPL-3.0-or-later"
+}

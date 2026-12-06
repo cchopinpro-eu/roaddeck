@@ -1,0 +1,88 @@
+/* RoadDeck : page /connect (connexion d'un téléphone). Design plat : pas d'ombre, pas de halo, pas de flou. */
+:root {
+  --bg: #0a0b0d; --s1: #15181c; --s2: #1b1f24; --s3: #252a31; --line: #2a3038;
+  --text: #f4f6f8; --text-2: #a4acb7; --text-3: #6b7380;
+  --accent: #ff8a1e; --accent-hi: #ffa64a; --accent-ink: #1f1000; --ok: #30d158;
+}
+* { box-sizing: border-box; }
+html { background: var(--bg); color: var(--text); font-family: Inter, "Segoe UI", system-ui, Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
+body { margin: 0; }
+.hidden { display: none !important; }
+a { color: var(--accent-hi); }
+code, kbd { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+kbd { background: var(--s3); border-radius: 6px; padding: 1px 7px; color: var(--text); }
+
+.page { max-width: 1040px; margin: 0 auto; padding: clamp(16px, 3vw, 36px) clamp(16px, 3vw, 36px) 40px; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: clamp(16px, 3vw, 30px); }
+.brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--text); font-size: 24px; letter-spacing: -.01em; }
+.brand b { color: var(--accent); font-weight: 800; }
+.brand span { font-weight: 600; }
+.open-here { color: var(--text-2); text-decoration: none; border: 1px solid var(--line); border-radius: 999px; padding: 8px 16px; font-size: 15px; }
+.open-here:hover { color: var(--text); border-color: var(--text-3); }
+
+.btn { display: inline-block; background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 12px; padding: 11px 20px; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
+.btn:hover { background: var(--accent-hi); }
+.btn.ghost { background: var(--s3); color: var(--text); font-weight: 600; }
+.btn.ghost:hover { background: #2f353e; }
+
+/* ---- bloc principal */
+.hero { display: grid; grid-template-columns: auto 1fr; gap: clamp(20px, 4vw, 48px); align-items: center; background: var(--s1); border: 1px solid var(--line); border-radius: 26px; padding: clamp(18px, 3vw, 36px); }
+.qr-card { text-align: center; }
+.hero > *, .step > div { min-width: 0; }
+.qr { width: clamp(220px, 30vw, 320px); aspect-ratio: 1; background: #fff; border-radius: 18px; padding: 16px; }
+.qr img { display: block; width: 100%; height: 100%; }
+.qr-cap { margin: 12px 0 0; color: var(--text-2); font-size: 14px; }
+.addr h1 { margin: 0 0 10px; font-size: clamp(24px, 3vw, 34px); line-height: 1.15; letter-spacing: -.015em; }
+.lead { margin: 0 0 18px; color: var(--text-2); font-size: 17px; line-height: 1.5; }
+.lead b { color: var(--text); }
+.addr-main { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: var(--bg); border: 1px solid var(--line); border-radius: 16px; padding: 14px 14px 14px 20px; }
+.addr-main code { flex: 1; min-width: 0; font-size: clamp(22px, 2.8vw, 32px); font-weight: 700; color: var(--accent); word-break: break-all; }
+.addr-alt { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 8px; color: var(--text-2); font-size: 15px; }
+.addr-alt li { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.addr-alt code { color: var(--text); font-size: 17px; }
+.addr-alt .tag { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-3); min-width: 112px; }
+
+.hero-ok { grid-template-columns: auto 1fr; }
+.ok-mark svg { width: 84px; height: 84px; fill: none; stroke: var(--ok); stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
+.hero-ok h1 { margin: 0 0 8px; font-size: clamp(22px, 3vw, 30px); }
+
+/* ---- étapes */
+.steps-title { margin: clamp(26px, 4vw, 40px) 0 14px; font-size: 15px; text-transform: uppercase; letter-spacing: .08em; color: var(--text-3); font-weight: 700; }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.step { background: var(--s1); border: 1px solid var(--line); border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+.step b { font-size: 17px; display: flex; align-items: center; gap: 10px; }
+.step p { margin: 6px 0 0; color: var(--text-2); line-height: 1.5; font-size: 15px; }
+.step p b { display: inline; font-size: inherit; color: var(--text); }
+.n { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font-size: 15px; font-weight: 800; flex: none; }
+.ill { width: 100%; height: 110px; background: var(--s2); border-radius: 14px; fill: none; stroke: var(--text-2); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.ill .acc { stroke: var(--accent); }
+.ill .acc-fill { fill: var(--accent); stroke: none; }
+.ill .fill { fill: var(--text-2); stroke: none; }
+.ill .ink { fill: var(--accent-ink); stroke: none; }
+body.is-ios .os-android, body.is-android .os-ios { display: none; }
+
+/* ---- encarts repliables */
+.more { margin-top: 14px; background: var(--s1); border: 1px solid var(--line); border-radius: 18px; }
+.more summary { cursor: pointer; padding: 16px 20px; font-weight: 600; font-size: 16px; list-style: none; display: flex; align-items: center; gap: 10px; }
+.more summary::-webkit-details-marker { display: none; }
+.more summary::before { content: ""; width: 8px; height: 8px; border-right: 2px solid var(--accent); border-bottom: 2px solid var(--accent); transform: rotate(-45deg); transition: transform .15s; }
+.more[open] summary::before { transform: rotate(45deg); }
+.more-body { padding: 0 20px 18px 38px; color: var(--text-2); line-height: 1.55; font-size: 15px; }
+.more-body b { color: var(--text); }
+.more-body ul { padding-left: 18px; margin: 0; display: grid; gap: 8px; }
+.other code { color: var(--text); }
+.foot { margin-top: 28px; color: var(--text-3); font-size: 13px; text-align: center; }
+
+@media (max-width: 760px) {
+  .hero { grid-template-columns: 1fr; text-align: left; }
+  .qr-card { justify-self: center; }
+  .steps { grid-template-columns: 1fr; }
+  .step { flex-direction: row; align-items: flex-start; }
+  .ill { width: 112px; height: 76px; flex: none; }
+  .hero-ok { grid-template-columns: 1fr; }
+  .brand { font-size: 20px; }
+  .brand img { width: 32px; height: 32px; }
+  .open-here { padding: 7px 12px; font-size: 14px; }
+  .addr-alt li { display: block; }
+  .addr-alt .tag, .addr-alt li > span:last-child { display: block; }
+}

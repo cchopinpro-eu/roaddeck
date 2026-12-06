@@ -3,6 +3,8 @@
 //
 // - sert les tuiles vectorielles et les listes (villes, dépôts) : /map/worlds.json, /map/<monde>/tiles/index.json,
 //   /map/<monde>/tiles/<niveau>/<cx>_<cz>.bin (gzip), /map/<monde>/cities.json, /map/depots.json ;
+//   carte v2 : /map/<monde>/vt/index.json, /map/<monde>/vt/<niveau>/<cx>_<cz>.bin (tuiles RDT2), /map/<monde>/poi.json
+//   (lieux utiles) et /map/<monde>/labels.json (numéros de route, noms de villes et de quartiers) ;
 // - reconnaît le « monde » du camion (europe = jeu de base, idf = mod Paris Suburbs, dont les coordonnées se
 //   chevauchent) : chaque monde a une grille de présence des routes (cases de 128 m) ; sur les dernières positions,
 //   le monde dont les routes passent sous le camion le plus souvent l'emporte. Choix manuel possible (/api/map/world).
@@ -10,6 +12,7 @@
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
+const names = require('./placenames'); // noms d'entreprises et de lieux normalisés
 
 const MAP_DIR = process.env.ROADDECK_MAP_DIR || path.join(__dirname, 'data', 'map'); // ROADDECK_MAP_DIR : tests, CI
 const STATE_FILE = path.join(MAP_DIR, 'state.json');
@@ -126,10 +129,10 @@ class MapData {
   cities(id = this.world) {
     const w = this.byId.get(id);
     if (!w) return [];
-    try { return JSON.parse(fs.readFileSync(path.join(MAP_DIR, w.cities.file), 'utf8')).cities || []; } catch { return []; }
+    try { return names.fixCities(JSON.parse(fs.readFileSync(path.join(MAP_DIR, w.cities.file), 'utf8')).cities || []); } catch { return []; }
   }
   depots() {
-    try { return JSON.parse(fs.readFileSync(path.join(MAP_DIR, 'depots.json'), 'utf8')).depots || []; } catch { return []; }
+    try { return names.fixDepots(JSON.parse(fs.readFileSync(path.join(MAP_DIR, 'depots.json'), 'utf8')).depots || []); } catch { return []; }
   }
 
   // Fichiers statiques /map/... ; renvoie true si la requête a été traitée
@@ -140,7 +143,7 @@ class MapData {
       res.writeHead(status, { 'Content-Type': type, 'Access-Control-Allow-Origin': '*', ...extra });
       res.end(body);
     };
-    const ok = /^(worlds\.json|depots\.json|[a-z0-9_-]+\/(cities\.json|tiles\/index\.json|tiles\/\d\/-?\d+_-?\d+\.bin))$/.test(rel);
+    const ok = /^(worlds\.json|depots\.json|[a-z0-9_-]+\/(cities\.json|poi\.json|labels\.json|(tiles|vt)\/index\.json|(tiles|vt)\/\d\/-?\d+_-?\d+\.bin))$/.test(rel);
     if (!ok) { send(404, 'text/plain; charset=utf-8', 'Introuvable'); return true; }
     if (rel.endsWith('.bin')) {
       const file = path.join(MAP_DIR, ...rel.split('/')) + '.gz';
@@ -154,6 +157,11 @@ class MapData {
     }
     fs.readFile(path.join(MAP_DIR, ...rel.split('/')), (err, buf) => {
       if (err) return send(404, 'text/plain; charset=utf-8', 'Introuvable');
+      // noms bruts des données de carte (ex. « galerieech ») corrigés à la volée : server/placenames.js
+      const fix = /depots\.json$/.test(rel) ? (j) => { j.depots = names.fixDepots(j.depots); }
+        : /cities\.json$/.test(rel) ? (j) => { j.cities = names.fixCities(j.cities); }
+          : /poi\.json$/.test(rel) ? (j) => { j.pois = names.fixPois(j.pois); } : null;
+      if (fix) { try { const j = JSON.parse(buf.toString('utf8')); fix(j); buf = Buffer.from(JSON.stringify(j)); } catch {} }
       send(200, 'application/json; charset=utf-8', buf, { 'Cache-Control': 'no-cache' });
     });
     return true;

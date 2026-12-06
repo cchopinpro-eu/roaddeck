@@ -35,7 +35,11 @@ state.json               monde actif et choix manuel (écrit par le serveur)
 <monde>/cities.json      villes
 <monde>/presence.bin     grille de présence des routes (détection du monde)
 <monde>/tiles/index.json liste des cellules par niveau de détail
-<monde>/tiles/<n>/<cx>_<cz>.bin.gz   tuiles vectorielles RDT1 (gzip)
+<monde>/tiles/<n>/<cx>_<cz>.bin.gz   tuiles vectorielles RDT1 (gzip) : anciens clients, anneaux des ronds-points
+<monde>/vt/index.json    carte v2 : liste des cellules par niveau de détail
+<monde>/vt/<n>/<cx>_<cz>.bin.gz      carte v2 : tuiles vectorielles RDT2 (gzip)
+<monde>/poi.json         carte v2 : lieux utiles (stations, parkings, péages, garages, entreprises...)
+<monde>/labels.json      carte v2 : numéros de route et noms de lieux
 ```
 
 Tailles de la génération du 06/12/2026 :
@@ -123,10 +127,61 @@ n fois : u8 type | u8 classe/couleur | u8 largeur×4 (m) | u8 ordre z | u32 npts
 - **Classe d'affichage** : un petit groupe de routes rapides (classe 1 ou 2, moins de 1 500 m au total, prefabs reliés compris) raccordé seulement à des routes ordinaires prend la classe de ces routes. Certaines cartes mod posent des gabarits « autoroute » pour un giratoire ou ses accès (Torcy) ; sans cela, ils sortaient en deux tons au milieu du réseau local.
 - **Raccords à branche morte** : un prefab dont un nœud ne mène à rien (ex. `fr_exit_road_joint_short`) et qui relie exactement deux routes est dessiné comme une route (type 1) entre ces deux nœuds, dans leur classe et leur largeur. Ses polygones ne sont pas dessinés : plus de moignon ni d'entaille à la jonction.
 - **Ordre** : les éléments sont triés par `z` croissant.
-- **Service** : le serveur sert les tuiles sous `/map/<monde>/tiles/<n>/<cx>_<cz>.bin`, telles quelles en gzip si le client l'accepte. Elles restent 24 h en cache ; l'appli ajoute `?v=<version du monde>` à l'adresse et vide son cache quand la version change : une carte régénérée s'affiche sans attendre.
+- **Service** : le serveur sert les tuiles sous `/map/<monde>/tiles/<n>/<cx>_<cz>.bin` (et `/map/<monde>/vt/...`, `poi.json`, `labels.json` pour la carte v2), telles quelles en gzip si le client l'accepte. Elles restent 24 h en cache ; l'appli ajoute `?v=<version du monde>` à l'adresse et vide son cache quand la version change : une carte régénérée s'affiche sans attendre.
 - **Dessin** : l'appli arrondit les sommets peu marqués des routes (moins de 40°) pour masquer l'échantillonnage du jeu (un point tous les 7 à 8 m).
 
-## cities.json
+## Carte v2 : tuiles RDT2, lieux utiles, étiquettes
+
+Produits par `server/tools/map-style/build.js` (appelé par `build-map.js` juste après les tuiles RDT1, qui restent
+générées à l'identique : rien ne change pour un client ou une DLL d'avant). Dessin partagé par l'appli
+(`web/basemap.js`) et l'écran GPS de la cabine (`server/ingame.js`) : `web/mapstyle.js`.
+
+### Export brut (map-export, champs ajoutés)
+
+- `prefabs[].cv` : toutes les courbes de navigation du prefab, `[drapeaux, x0, z0, x1, z1, ...]` (Hermite échantillonné) ;
+- `prefabs[].nav[].c` : indices des courbes utilisées par chaque trajet entre deux nœuds ;
+- `prefabs[].mp` : points de carte du prefab, à plat : `[x, z, voies, décalage, couleur, caché, ctl, nVoisins, voisins...]` (peu précis : non dessinés, gardés pour diagnostic) ;
+- `overlays` (par monde) : surimpressions de la carte du jeu `[nom, type, x, z, zoom, secret]` (panneaux de numéro de route `fr_a4`, pictogrammes `parking_ico`, `toll_ico`...) ;
+- `spawns` : en plus, points d'achat de camion, de recrutement, hôtels, relais routiers et parkings (`hud_parking`, type 100).
+
+### Tuiles RDT2 (`vt/`)
+
+Mêmes cellules que RDT1 (`index.json` : `{ format: "RDT2", version: 1, lods: [{ cell, tiles }] }`) :
+
+| niveau | cellule | tolérance | contenu |
+|-------:|--------:|----------:|---------|
+| 0 | 2 048 m | 0,08 m | zones, routes (lissées entre les nœuds), voies des carrefours, traversées, ferries |
+| 1 | 8 192 m | 1,5 m | routes et traversées de classe 1 à 5, grandes zones, ferries |
+| 2 | 32 768 m | 14 m | arêtes du graphe des classes 1 à 3 et traversées entre elles, ferries |
+
+```
+"RDT2" | u32 version (1) | u32 n
+n fois : u8 type | u8 classe | u8 a | u8 b | u16 c | u16 d | u32 nparties | u32 npts | f32 bbox[4] | u32 longueur[nparties] | f32 pts[2*npts]
+```
+
+| type | élément | a | b | c | d |
+|-----:|---------|---|---|---|---|
+| 1 | route (axe des nœuds, lissé) | voies à gauche | voies à droite (sens début → fin) | terre-plein × 10 (m, **par côté**) | 1 : secrète |
+| 2 | voies d'un carrefour (une partie par courbe de navigation, même classe) | largeur × 10 (46) | | | |
+| 3 | zone (classe : 0 revêtement, 1 clair, 2 sombre, 3 végétation, 4 eau) | 1 : au-dessus | | | |
+| 4 | ferry (classe 0) ou train (1) | | | | |
+| 5 | traversée de carrefour (axe recalé sur les deux nœuds) | voies à gauche, côté a (bits 0-3) et côté b (bits 4-7) | idem à droite | largeur totale × 10 | terre-plein × 10, côté a (octet bas) et côté b (octet haut) |
+
+- **Géométrie des voies** (mesurée sur les courbes des prefabs) : voie de 4,5 m ; le terre-plein `off` est compté **de chaque côté** de l'axe des nœuds (largeur totale = `(gauche + droite) × 4,5 + 2 × off`) ; une route à sens unique de n voies s'étend de `-ceil(n/2) × 4,5` à `floor(n/2) × 4,5` (la voie en plus est à gauche).
+- **Carrefours** : la réunion des courbes de navigation, chacune tracée sur 4,6 m de large, donne la forme exacte du carrefour et se raccorde sans couture aux routes. Les courbes ne couvrent souvent qu'une partie des voies (une voie « IA » par sens sur les carrefours de voie rapide urbaine) : les **traversées droites** (type 5 avec `a`/`b` non nuls : moins de ~30° de virage entre deux routes de même genre) prolongent les chaussées des routes dans le prefab, en biseau si le nombre de voies ou le terre-plein change. Un nœud sans route (deux prefabs accolés) prend les voies du prefab voisin.
+- **Classe d'une courbe** : la plus importante des traversées qui l'utilisent, chaque traversée prenant la moins importante de ses deux routes ; courbes des cours (entreprises, stations, ports, douanes) sans trajet : classe 6 ; courbes qui ne mènent qu'à des nœuds morts : ignorées.
+
+### poi.json
+
+`{ world, generated, kinds: [...], pois: [{ id, k, n, x, z, c, co? }] }` : `k` sorte (`fuel`, `parking`, `toll`, `service`, `garage`, `dealer`, `recruit`, `hotel`, `rest`, `weigh`, `company`, `port`, `train`, `border`, `city`), `n` nom, `c` ville la plus proche, `co` entreprise. Dédoublonné sur une grille de 60 m (les parkings des entreprises sont omis). Liste prévue pour la recherche de destination ; l'appli l'expose par `bmPois()`.
+
+### labels.json
+
+`{ shields: [{ cc, ref, s, x, z }], places: [{ n, full, x, z, size, k }] }` :
+
+- `shields` : panneaux de numéro de route posés par la carte du jeu (`cc` pays, `ref` « A4 », `s` style `motorway`, `e`, `national`, `local`, `other`). Sur une carte de mod (monde autre qu'`europe`), seuls les panneaux du pays majoritaire sont gardés (Paris Suburbs réutilise des panneaux britanniques et belges : M5, E40...) ;
+- `places` : villes (`k: "city"`) et arrondissements (`k: "quarter"`, « Paris 20e »). **Pas de noms de rue** : ni le jeu ni le mod Paris Suburbs n'en fournissent.
+
 
 ```json
 { "world": "europe", "cities": [ { "id": "paris", "name": "Paris", "short": "Paris", "kind": "city",

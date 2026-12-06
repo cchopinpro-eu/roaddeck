@@ -1,12 +1,13 @@
 ﻿# RoadDeck : construction du paquet de release Windows (Windows PowerShell 5.1+). Ne publie rien, n'installe rien.
 #
-#   powershell -ExecutionPolicy Bypass -File tools\release.ps1 [-Version 1.1.0] [-Sortie dist-release]
+#   powershell -ExecutionPolicy Bypass -File tools\release.ps1 [-Version 1.0.0] [-Sortie dist-release]
 #              [-NodeExe C:\...\node.exe] [-SansCompilation]
 #
 # Résultat : <Sortie>\RoadDeck-<version>-win64.zip (+ .sha256), construit à partir du COMMIT COURANT (git archive :
 # les modifications non commitées et les fichiers ignorés, comme server\data, n'y entrent jamais).
 #
 # Contenu du zip (dossier RoadDeck-<version>-win64\) :
+#   RoadDeck.exe                       lanceur (zone de notification, QR code, installation dans le jeu ; .NET Framework 4.8)
 #   RoadDeck.bat, RoadDeck-sans-fenetre.vbs, Arreter-RoadDeck.bat, Installer.bat, Desinstaller.bat, install.ps1,
 #   LISEZMOI.txt, VERSION.txt, LICENSE.txt, THIRD_PARTY.md, licences\ (textes des licences tierces)
 #   node\node.exe                      Node.js officiel (version figée ci-dessous, empreinte SHA-256 vérifiée)
@@ -67,7 +68,7 @@ Run $bsdtar @("-xf", $tar, "-C", $src) $work
 Remove-Item $tar
 
 # ------------------------------------------------------------------ 2. compilations
-if (-not $SansCompilation -or -not (Test-Path (Join-Path $work "bin\map-export.exe"))) {
+if (-not $SansCompilation -or -not (Test-Path (Join-Path $work "bin\map-export.exe")) -or -not (Test-Path (Join-Path $work "bin\RoadDeck.exe"))) {
     Step "2a. Plugin de télémétrie"
     Run cmd.exe @("/c", (Join-Path $src "plugin\build.bat")) $src
     Step "2b. RoadDeck Screen (DLL + mod .scs)"
@@ -90,6 +91,11 @@ if (-not $SansCompilation -or -not (Test-Path (Join-Path $work "bin\map-export.e
         "-p:DebugType=none", "-p:TsMapDir=$(Join-Path $ts 'TsMap')", "-o", $bin) $mx
     Copy-Item (Join-Path $src "plugin\build\roaddeck_telemetry.dll"), (Join-Path $src "mod-screen\plugin\build\roaddeck_screen.dll"), (Join-Path $src "mod-screen\build\RoadDeck_Screen.scs") $bin
     Copy-Item (Join-Path $ts "LICENSE") (Join-Path $bin "ts-map-LICENSE.txt")
+    Step "2d. Lanceur RoadDeck.exe (.NET Framework 4.8, inclus dans Windows 10 et 11)"
+    $lb = Join-Path $work "launcher"
+    Remove-Item -Recurse -Force $lb -ErrorAction SilentlyContinue
+    Run dotnet @("build", (Join-Path $src "launcher\RoadDeck.Launcher.csproj"), "-c", "Release", "-nologo", "-v", "q", "-p:Version=$Version", "-o", $lb) $src
+    Copy-Item (Join-Path $lb "RoadDeck.exe") $bin
     # licences de ce qui est intégré à map-export.exe : runtime .NET, Newtonsoft.Json, System.Drawing.Common
     $dn = Split-Path -Parent (Get-Command dotnet).Source
     $nuget = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { Join-Path $env:USERPROFILE ".nuget\packages" }
@@ -140,6 +146,8 @@ Copy-Item -Recurse (Join-Path $src "web") (Join-Path $stage "web")
 Run npm.cmd @("ci", "--omit=dev", "--no-fund", "--no-audit", "--loglevel=error") $srv
 New-Item -ItemType Directory -Force (Join-Path $stage "tools\map-export"), (Join-Path $stage "jeu\plugins"), (Join-Path $stage "jeu\mod"), (Join-Path $stage "licences") | Out-Null
 Copy-Item (Join-Path $bin "map-export.exe") (Join-Path $stage "tools\map-export")
+if (-not (Test-Path (Join-Path $bin "RoadDeck.exe"))) { throw "RoadDeck.exe absent de $bin : relancez sans -SansCompilation" }
+Copy-Item (Join-Path $bin "RoadDeck.exe") $stage
 Copy-Item (Join-Path $bin "roaddeck_telemetry.dll"), (Join-Path $bin "roaddeck_screen.dll") (Join-Path $stage "jeu\plugins")
 Copy-Item (Join-Path $src "mod-screen\plugin\roaddeck_screen.ini") (Join-Path $stage "jeu\plugins")
 Copy-Item (Join-Path $bin "RoadDeck_Screen.scs") (Join-Path $stage "jeu\mod")

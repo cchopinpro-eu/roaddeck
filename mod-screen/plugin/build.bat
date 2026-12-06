@@ -42,7 +42,7 @@ if errorlevel 1 (
   echo ECHEC de la compilation de la DLL
   exit /b 1
 )
-cl /nologo /O2 /MT /EHsc /std:c++17 /W3 /DUNICODE /D_UNICODE test\hooktest.cpp /Fo:build\ /Fe:build\hooktest.exe /link d3d11.lib windowscodecs.lib ole32.lib
+cl /nologo /O2 /MT /EHsc /std:c++17 /W3 /DUNICODE /D_UNICODE test\hooktest.cpp /Fo:build\ /Fe:build\hooktest.exe /link d3d11.lib windowscodecs.lib ole32.lib user32.lib
 if errorlevel 1 (
   echo ECHEC de la compilation de hooktest
   exit /b 1

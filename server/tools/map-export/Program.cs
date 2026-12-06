@@ -198,8 +198,21 @@ namespace RoadDeck.MapExport
                                 if (path.flags != 0) W(w, "f", path.flags);
                                 if (path.rule != null) W(w, "rule", path.rule);
                                 w.WritePropertyName("pts"); Pts(w, pts);
+                                w.WritePropertyName("c"); w.WriteStartArray(); foreach (var ci in path.curves) w.WriteValue(ci); w.WriteEndArray();
                                 w.WriteEndObject();
                                 st.navPaths++;
+                            }
+                            w.WriteEndArray();
+                            // toutes les courbes de navigation (une par voie) : [drapeaux, x0, z0, x1, z1, ...] ; leur réunion
+                            // est la chaussée exacte du prefab (rendu de la carte)
+                            w.WritePropertyName("cv"); w.WriteStartArray();
+                            foreach (var c in ppd.Curves)
+                            {
+                                var cp = new List<double>();
+                                var (d0x, d0z) = td(c.sdx, c.sdz); var (d1x, d1z) = td(c.edx, c.edz);
+                                var (p0x, p0z) = tf(c.sx, c.sz); var (p1x, p1z) = tf(c.ex, c.ez);
+                                Hermite(cp, p0x, p0z, d0x, d0z, p1x, p1z, d1x, d1z, false);
+                                w.WriteStartArray(); w.WriteValue(c.flags); foreach (var v in cp) w.WriteValue(Math.Round(v, 2)); w.WriteEndArray();
                             }
                             w.WriteEndArray();
                             w.WritePropertyName("io"); w.WriteStartArray();
@@ -212,12 +225,30 @@ namespace RoadDeck.MapExport
                         foreach (var poly in PrefabPolys(p, tf)) { w.WriteStartArray(); w.WriteValue(poly.color); w.WriteValue(poly.z); foreach (var v in poly.pts) w.WriteValue(Math.Round(v, 1)); w.WriteEndArray(); }
                         w.WriteEndArray();
 
+                        // points de carte du prefab (comme la carte du jeu) : [x, z, voies (-1 contour de zone, -2 auto), décalage,
+                        // couleurs (1 dessus, 2 clair, 4 sombre, 8 vert), caché, nœud de contrôle, n voisins, voisins...] à plat
+                        w.WritePropertyName("mp"); w.WriteStartArray();
+                        foreach (var mp in p.Prefab.MapPoints)
+                        {
+                            var (mx, mz) = tf(mp.X, mp.Z);
+                            w.WriteValue(Math.Round(mx, 2)); w.WriteValue(Math.Round(mz, 2));
+                            var lc = mp.LaneCount;
+                            if (lc == -2 && mp.ControlNodeIndex >= 0 && mp.ControlNodeIndex < p.Prefab.PrefabNodes.Count) lc = -(10 + p.Prefab.PrefabNodes[mp.ControlNodeIndex].LaneCount);
+                            w.WriteValue(lc); w.WriteValue(mp.LaneOffset); w.WriteValue((int) mp.PrefabColorFlags); w.WriteValue(mp.Hidden ? 1 : 0); w.WriteValue((int) mp.ControlNodeIndex);
+                            w.WriteValue(mp.Neighbours.Count); foreach (var nb in mp.Neighbours) w.WriteValue(nb);
+                        }
+                        w.WriteEndArray();
+
                         // points remarquables (services, stations, parkings...)
-                        var spawns = p.Prefab.SpawnPoints.Where(s => s.Type == TsSpawnPointType.GasPos || s.Type == TsSpawnPointType.ServicePos || s.Type == TsSpawnPointType.CompanyPos || s.Type == TsSpawnPointType.Parking || s.Type == TsSpawnPointType.TruckDealerPos || s.Type == TsSpawnPointType.GaragePos || s.Type == TsSpawnPointType.WeightStationPos).ToList();
-                        if (spawns.Count > 0)
+                        var spawns = p.Prefab.SpawnPoints.Where(s => s.Type == TsSpawnPointType.GasPos || s.Type == TsSpawnPointType.ServicePos || s.Type == TsSpawnPointType.CompanyPos || s.Type == TsSpawnPointType.Parking || s.Type == TsSpawnPointType.TruckDealerPos || s.Type == TsSpawnPointType.GaragePos || s.Type == TsSpawnPointType.WeightStationPos || s.Type == TsSpawnPointType.BuyPos || s.Type == TsSpawnPointType.RecruitmentPos || s.Type == TsSpawnPointType.Hotel || s.Type == TsSpawnPointType.TruckStopPos).ToList();
+                        // parkings du prefab (déclencheur « hud_parking », comme la carte du jeu) : type 100
+                        var parkTok = ScsToken.StringToToken("hud_parking");
+                        var parks = (p.Prefab.TriggerPoints ?? new List<TsTriggerPoint>()).Where(t => t.TriggerActionToken == parkTok).GroupBy(t => t.TriggerId).Select(g => g.First()).ToList();
+                        if (spawns.Count > 0 || parks.Count > 0)
                         {
                             w.WritePropertyName("spawn"); w.WriteStartArray();
                             foreach (var s in spawns) { var (x, z) = tf(s.X, s.Z); w.WriteStartArray(); w.WriteValue((int) s.Type); w.WriteValue(Math.Round(x, 1)); w.WriteValue(Math.Round(z, 1)); w.WriteEndArray(); }
+                            foreach (var t in parks) { var (x, z) = tf(t.X, t.Z); w.WriteStartArray(); w.WriteValue(100); w.WriteValue(Math.Round(x, 1)); w.WriteValue(Math.Round(z, 1)); w.WriteEndArray(); }
                             w.WriteEndArray();
                         }
                         w.WriteEndObject();
@@ -336,6 +367,17 @@ namespace RoadDeck.MapExport
                     }
                     w.WriteEndArray();
 
+                    // --- overlays de la carte du jeu (sans images) : numéros de route, parkings, points de vue...
+                    //     [nom, type (0 route, 1 société, 2 carte, 3 arrêt de bus, -1 autre), x, z, zoom, secret]
+                    w.WritePropertyName("overlays"); w.WriteStartArray();
+                    foreach (var o in TsMap.Map.Overlays.MapOverlayManager.Recorded)
+                    {
+                        if (o.Item == null || WorldOf(o.Item) != world) continue;
+                        w.WriteStartArray(); w.WriteValue(o.Name); w.WriteValue((int) o.Type); w.WriteValue(Math.Round(o.X, 1)); w.WriteValue(Math.Round(o.Z, 1)); w.WriteValue((int) o.Zoom); w.WriteValue(o.Secret ? 1 : 0); w.WriteEndArray();
+                        st.overlays++;
+                    }
+                    w.WriteEndArray();
+
                     w.WritePropertyName("companyNames"); w.WriteStartObject();
                     foreach (var kv in companyNames) { w.WritePropertyName(kv.Key); w.WriteValue(kv.Value); }
                     w.WriteEndObject();
@@ -356,7 +398,7 @@ namespace RoadDeck.MapExport
             return 0;
         }
 
-        class Stats { public int roads, prefabs, navPaths, nodes, areas, cities, companies, badRoads, badPrefabs, prefabNodeMismatch; }
+        class Stats { public int roads, prefabs, navPaths, nodes, areas, cities, companies, overlays, badRoads, badPrefabs, prefabNodeMismatch; }
 
         // Inventaire d'archives de mods (voir en tête). Le système de fichiers de ts-map est un singleton : il est
         // vidé entre deux archives pour attribuer chaque fichier à la sienne.

@@ -134,7 +134,10 @@ small { color: var(--text-2); font-weight: 500; }
 .dock {
   grid-area: dock; display: flex; flex-direction: column; align-items: center; gap: 4px;
   padding: 10px 10px 12px; background: var(--bg-2); border-right: 1px solid var(--hair);
+  /* beaucoup de packs actifs : le dock défile au lieu de couper les derniers boutons */
+  min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
 }
+.dock::-webkit-scrollbar { display: none; }
 .dock button {
   position: relative; width: 100%; flex: 0 1 auto; max-height: 74px; aspect-ratio: 1; display: grid; place-items: center; align-content: center; gap: 4px;
   border-radius: 18px; color: var(--text-3); transition: background .2s, color .2s;
@@ -314,6 +317,9 @@ button.tile:active { transform: scale(.985); background: var(--s2); }
 .map-attrib a { color: inherit; text-decoration: none; }
 .map-attrib.mini { right: 8px; bottom: 6px; font-size: 9.5px; padding: 2px 6px; pointer-events: none; opacity: .8; z-index: 1; }
 .map-on .map-scale span, .map-on .map-mode { }
+/* carte v2, thème jour (web/basemap.js : html[data-map-theme]) : échelle lisible sur fond clair */
+html[data-map-theme="jour"] .map-on .map-scale { color: #1f2633; }
+html[data-map-theme="jour"] .map-on .map-scale i { border-color: #1f2633; }
 
 /* Tableau de bord du trajet : arrivée, temps, distance, vitesse */
 .nav-side { display: grid; grid-template-rows: 1.25fr 1fr 1fr 1.1fr; min-height: 0; background: var(--s1); border: 1px solid var(--hair); border-radius: var(--r-l); overflow: hidden; }
@@ -574,7 +580,7 @@ body.gps-on .map-mode { display: none; }
 /* Portrait : dock en bas, vues empilées */
 @media (orientation: portrait) {
   .app { grid-template-columns: 1fr; grid-template-rows: var(--sb-h) 1fr auto; grid-template-areas: "sb" "main" "dock"; }
-  .dock { flex-direction: row; justify-content: space-around; border-right: 0; border-top: 1px solid var(--hair); padding: 6px 6px calc(6px + var(--safe-b) * 0); gap: 2px; }
+  .dock { overflow: visible; flex-direction: row; justify-content: space-around; border-right: 0; border-top: 1px solid var(--hair); padding: 6px 6px calc(6px + var(--safe-b) * 0); gap: 2px; }
   .dock button { width: auto; flex: 1; max-height: 64px; aspect-ratio: auto; padding: 8px 0 6px; border-radius: 16px; }
   .dock button.active::before { left: 28%; right: 28%; top: -6px; bottom: auto; width: auto; height: 3px; border-radius: 0 0 3px 3px; }
   .dock-speed { display: none; }

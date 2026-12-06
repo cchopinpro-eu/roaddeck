@@ -96,7 +96,12 @@ function simulate(router, from, to, name) {
   ok(first && first.type === 'roundabout' && first.exit === 1 && Math.abs(first.s - 2143) < 60, `vraie sortie Vincennes : ${first && first.text} à ${first && Math.round(first.s)} m`);
   ok(first && first.short === 'Rond-point, 1re sortie' && !!first.dir, `bandeau : « ${first && first.short} » + « Direction ${first && first.dir} »`);
   const cr = r.route(D('creteil'), D('rungis'));
-  const rb = cr.maneuvers.find((m) => m.type === 'roundabout');
+  // deux ronds-points voisins à Rungis (-6704, 7120) puis (-6671, 7048) : 1re sortie puis 2e sortie (le premier était
+  // annoncé « tournez franchement à droite »)
+  const rbs = cr.maneuvers.filter((m) => m.type === 'roundabout');
+  const rb = rbs.find((m) => Math.hypot(m.x + 6671.4, m.z - 7047.6) < 15);
+  const rb0 = rbs.find((m) => Math.hypot(m.x + 6704, m.z - 7119.9) < 15);
+  ok(rb0 && rb0.exit === 1, `1er rond-point de Rungis : « ${rb0 && rb0.text} » (attendu 1re sortie)`);
   ok(rb && rb.exit === 2 && rb.dir === 'Rungis', `rond-point Créteil -> Rungis : « ${rb && rb.text}, direction ${rb && rb.dir} »`);
 
   // 4. Directions renseignées

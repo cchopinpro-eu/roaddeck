@@ -1,0 +1,20 @@
+/* RoadDeck : encart « Connecter le téléphone » de l'accueil (sur le PC seulement, voir connect-card.js). Plat, sans ombre. */
+.rd-cc { position: fixed; right: calc(16px + env(safe-area-inset-right, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 40;
+  width: 212px; background: #15181c; border: 1px solid #343a43; border-radius: 20px; padding: 14px; color: #f4f6f8; font-size: 13px; }
+.rd-cc-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; font-size: 15px; }
+.rd-cc-x, .rd-cc-fab { background: #252a31; border: 0; color: #a4acb7; cursor: pointer; display: grid; place-items: center; }
+.rd-cc-x { width: 30px; height: 30px; border-radius: 50%; }
+.rd-cc-x:hover, .rd-cc-fab:hover { color: #f4f6f8; background: #313740; }
+.rd-cc-x svg, .rd-cc-fab svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.rd-cc-qr { background: #fff; border-radius: 14px; padding: 10px; aspect-ratio: 1; }
+.rd-cc-qr img { display: block; width: 100%; height: 100%; }
+.rd-cc-hint { margin-top: 10px; color: #a4acb7; line-height: 1.35; }
+.rd-cc-addr { display: block; margin-top: 4px; font: 700 16px ui-monospace, "Cascadia Mono", Consolas, monospace; color: #ff8a1e; word-break: break-all; }
+.rd-cc-sub { color: #6b7380; font-family: ui-monospace, Consolas, monospace; margin-top: 2px; }
+.rd-cc-sub:empty { display: none; }
+.rd-cc-help { display: inline-block; margin-top: 8px; color: #ffa64a; }
+.rd-cc-fab { position: fixed; right: calc(16px + env(safe-area-inset-right, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 40;
+  width: 46px; height: 46px; border-radius: 14px; border: 1px solid #343a43; }
+.rd-cc-fab svg { width: 22px; height: 22px; }
+.rd-cc-off, body:not([data-view="home"]) .rd-cc, body:not([data-view="home"]) .rd-cc-fab { display: none; }
+@media (max-height: 520px) { .rd-cc { width: 190px; padding: 10px; } }

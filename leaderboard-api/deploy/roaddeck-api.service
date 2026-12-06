@@ -1,0 +1,54 @@
+# RoadDeck API (classement VTC + découverte LAN) : unité systemd pour la VM.
+# Installation : voir README.md, « Déploiement (systemd) ». Écoute sur 127.0.0.1:3390, publiée par le tunnel Cloudflare.
+[Unit]
+Description=RoadDeck API (classement VTC, découverte LAN)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=roaddeck-api
+Group=roaddeck-api
+WorkingDirectory=/opt/roaddeck-api
+# LB_PEPPER (secret) dans ce fichier, chmod 600
+EnvironmentFile=/etc/roaddeck-api.env
+Environment=NODE_ENV=production
+Environment=LB_HOST=127.0.0.1
+Environment=LB_PORT=3390
+Environment=LB_DB=/var/lib/roaddeck-api/leaderboard.db
+Environment=LB_TRUST_PROXY=cloudflare
+Environment=LB_ORIGINS=https://roaddeck.digi-nord.eu
+Environment=LB_TZ=Europe/Paris
+# Node 22.13 ou plus (module node:sqlite) ; adapter le chemin si Node 24 est installé à part (ex. /opt/node24/bin/node)
+ExecStart=/usr/bin/node src/index.js
+Restart=on-failure
+RestartSec=5
+# /var/lib/roaddeck-api créé et donné à l'utilisateur par systemd
+StateDirectory=roaddeck-api
+StateDirectoryMode=0750
+# durcissement
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0077
+MemoryMax=192M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

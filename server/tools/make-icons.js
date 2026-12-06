@@ -1,5 +1,7 @@
 'use strict';
-// Génère web/icons/icon-192.png et icon-512.png (même dessin que icon.svg) sans dépendance.
+// Génère web/icons/icon-192.png et icon-512.png (même dessin que icon.svg) sans dépendance, ainsi que
+// icon-maskable-192.png et icon-maskable-512.png (PWA « maskable » : fond plein jusqu'aux bords, flèche un peu réduite
+// pour rester dans la zone sûre, cercle central de 80 % ; Android découpe lui-même la forme de l'icône).
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
@@ -38,15 +40,16 @@ const lerp = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 const P = [[256, 112], [362, 384], [256, 326], [150, 384]]; // flèche (triangle concave), trait de 18 à jointures rondes
 
 // Échantillon en coordonnées 512x512 ; renvoie [r,g,b,a]
-function sample(x, y) {
-  // fond arrondi (r=116)
-  const r = 116;
+function sample(x, y, maskable) {
+  // fond arrondi (r=116) ; maskable : carré plein, flèche réduite de 14 %
+  const r = maskable ? 0 : 116;
   const qx = Math.max(Math.abs(x - 256) - (256 - r), 0), qy = Math.max(Math.abs(y - 256) - (256 - r), 0);
   if (Math.hypot(qx, qy) > r) return [0, 0, 0, 0];
   // dégradé diagonal (haut gauche -> bas droite)
   let col = lerp(C1, C2, Math.max(0, Math.min(1, (x + y) / 1024)));
   // reflet : blanc à 22 % en haut, nul à mi-hauteur
   if (y < 256) col = lerp(col, WHITE, 0.22 * (1 - y / 256));
+  if (maskable) { x = 256 + (x - 256) / 0.86; y = 256 + (y - 256) / 0.86; } // flèche seule réduite
   const inside = (() => {
     let c = false;
     for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
@@ -66,14 +69,14 @@ function sample(x, y) {
   return [col[0], col[1], col[2], 255];
 }
 
-function render(size) {
+function render(size, maskable) {
   const buf = Buffer.alloc(size * size * 4);
   const ss = 3, k = 512 / size;
   for (let py = 0; py < size; py++) {
     for (let px = 0; px < size; px++) {
       let r = 0, g = 0, b = 0, a = 0;
       for (let sy = 0; sy < ss; sy++) for (let sx = 0; sx < ss; sx++) {
-        const c = sample((px + (sx + 0.5) / ss) * k, (py + (sy + 0.5) / ss) * k);
+        const c = sample((px + (sx + 0.5) / ss) * k, (py + (sy + 0.5) / ss) * k, maskable);
         r += c[0] * c[3]; g += c[1] * c[3]; b += c[2] * c[3]; a += c[3];
       }
       const o = (py * size + px) * 4;
@@ -88,4 +91,6 @@ const out = process.argv[2] ? path.resolve(process.argv[2]) : path.resolve(__dir
 for (const s of [192, 512]) {
   fs.writeFileSync(path.join(out, `icon-${s}.png`), render(s));
   console.log(`icon-${s}.png généré`);
+  fs.writeFileSync(path.join(out, `icon-maskable-${s}.png`), render(s, true));
+  console.log(`icon-maskable-${s}.png généré`);
 }

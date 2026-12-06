@@ -5,7 +5,7 @@ const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const DAYS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
 const DAYS_SHORT = ['Lun.', 'Mar.', 'Mer.', 'Jeu.', 'Ven.', 'Sam.', 'Dim.'];
-const TITLES = { home: 'Accueil', drive: 'Conduite', nav: 'Navigation', job: 'Mission', truck: 'Camion', radio: 'Radio' };
+const TITLES = { home: 'Accueil', drive: 'Conduite', nav: 'Navigation', job: 'Mission', truck: 'Camion', radio: 'Radio', vtc: 'RoadDeck VTC' };
 const nfInt = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
 const nf1 = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const money = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
@@ -97,6 +97,11 @@ function connect() {
     lastMsgAt = Date.now();
     let m;
     try { m = JSON.parse(ev.data); } catch { return; }
+    if (window.RDModules) RDModules.onMsg(m);   // packs activables (web/modules.js)
+    if (window.GPSPRO) GPSPRO.onMsg(m);   // pack « GPS de pro » (web/gpspro.js)
+    if (m.t === 'friends' && window.RDFriends) RDFriends.onMsg(m);   // pack « amis » : convoi (web/friends.js)
+    if (m.t === 'leaderboard' && window.VTCLB) VTCLB.onMsg(m);   // pack « classement » (web/vtc.js)
+    if (window.RDX) RDX.onMsg(m);   // packs radars, carnet, livreur, auto-école (web/extras.js)
     if (m.t === 'hello') {
       onHello(m);
     } else if (m.t === 'voice') {
@@ -108,6 +113,8 @@ function connect() {
     } else if (m.t === 'pcvoice') {
       VOICE.pc = m.pc || null;   // voix sur le PC changée (réglages d'un appareil)
       voiceUi();
+    } else if (m.t === 'vtc') {
+      if (window.VTCUI && (!window.RDModules || RDModules.on('vtc'))) VTCUI.onMsg(m);  // RoadDeck VTC (web/vtc.js)
     } else if (m.t === 'route') {
       onRoute(m);
     } else if (m.t === 'trace') {
@@ -759,6 +766,7 @@ class TraceMap {
     }
 
     drawRoute(ctx, s, this.mini, this);
+    if (window.RDFriends) RDFriends.draw(ctx, this);   // amis du convoi, sous le camion (web/friends.js, dessin en pixels)
 
     // Camion
     if (TRUCK.has) {
@@ -828,7 +836,7 @@ function setHeadingUp(on) {
   setText('mapModeTxt', mainMap.headingUp ? 'Cap en haut' : 'Nord en haut');
 }
 $('mapRot').onclick = () => { setHeadingUp(!mainMap.headingUp); ingameView({ north: !mainMap.headingUp }); };
-// HUD vitesse projeté sur le pare-brise en jeu (HUD d'accessoire compatible, facultatif) : affiché / masqué en direct par roaddeck_screen.dll
+// HUD vitesse projeté sur le pare-brise en jeu (mod RoadDeck HUD) : affiché / masqué en direct par roaddeck_screen.dll
 $('mapHud').onclick = () => {
   const hud = !!(INGAME && INGAME.hud === false);
   ingameView({ hud }, (j) => toast(j.hud ? 'HUD pare-brise affiché' : 'HUD pare-brise masqué (nécessite un HUD compatible)'));
@@ -1011,6 +1019,7 @@ function followNext(m) {
 }
 function renderGpsBanner() {
   const nm = nextMan();
+  if (window.GPSPRO) GPSPRO.banner(nm);   // voies, panneau, route actuelle (web/gpspro.js)
   toggle('gpsBanner', 'hidden', !nm || PICK.on);
   if (!nm) return;
   const arrived = GD.st === 'arrived';
@@ -1113,7 +1122,7 @@ function drawRoute(ctx, s, mini, map) {
   const prog = GD ? GD.s : 0;
   const A = routeAhead(routeGeom(map, prog), prog);
   const k = mini ? 0.75 : 1;
-  const rw = 7 * k, bedW = rw + 10 * k;     // trait orange, chaussée grise (5 px de chaque côté, 4 visibles)
+  const rw = 8 * k, bedW = rw + 10 * k;     // trait orange, chaussée grise (5 px de chaque côté, 4 visibles)
   const line = (a, b) => { ctx.beginPath(); ctx.moveTo(A[a][0], A[a][1]); for (let i = a + 1; i <= b; i++) ctx.lineTo(A[i][0], A[i][1]); ctx.stroke(); };
   if (A.length >= 2) {
     const n = A.length - 1;
@@ -1137,7 +1146,7 @@ function drawRoute(ctx, s, mini, map) {
     for (const [a, b, L, w] of runs) { ctx.strokeStyle = BM_LEVEL[L]; ctx.lineWidth = w / s; line(a, b); }
     // trait orange, filet sombre translucide autour
     ctx.lineCap = 'round';
-    ctx.strokeStyle = 'rgba(26,13,2,0.44)'; ctx.lineWidth = (rw + 1.6 * k) / s;
+    ctx.strokeStyle = '#170c04'; ctx.lineWidth = (rw + 3 * k) / s;
     line(0, n);
     ctx.strokeStyle = '#ff8a1e'; ctx.lineWidth = rw / s;
     line(0, n);

@@ -8,8 +8,9 @@
 #   2. copie les plugins dans <jeu>\bin\win_x64\plugins : roaddeck_telemetry.dll (télémétrie) et, pour l'écran GPS
 #      en jeu, roaddeck_screen.dll (+ roaddeck_screen.ini s'il n'existe pas) ;
 #   3. copie le mod RoadDeck_Screen.scs dans Documents\Euro Truck Simulator 2\mod (à activer dans le jeu) ;
-#   4. crée les raccourcis « RoadDeck » (Bureau et menu Démarrer) ;
-#   5. en option : règle du pare-feu (ports 8080 et 8443, réseau privé, droits administrateur demandés) et
+#   4. crée les raccourcis « RoadDeck » (Bureau et menu Démarrer) vers RoadDeck.exe (lanceur, zone de notification) ;
+#   5. en option : règles du pare-feu (TCP 8080, 8443 et 80, UDP 5353 pour roaddeck.local ; réseau privé ;
+#      droits administrateur demandés) et
 #      téléchargement de la voix (Piper + voix Siwis, ≈ 90 Mo).
 # Tout est noté dans install.json (dossier de RoadDeck) pour la désinstallation.
 #
@@ -72,13 +73,43 @@ function Find-Game {
     return $null
 }
 
+# Règles : RoadDeck 8080 / 8443 (appli), RoadDeck 80 (adresse courte http://roaddeck.local), RoadDeck mDNS (UDP 5353)
+$fwRules = @(@("RoadDeck 8080", "TCP", 8080), @("RoadDeck 8443", "TCP", 8443), @("RoadDeck 80", "TCP", 80), @("RoadDeck mDNS", "UDP", 5353))
+# Le jeu tourne-t-il depuis ce dossier ? (QueryFullProcessImageName lit aussi le chemin d'un jeu lancé avec d'autres
+# droits ; chemin illisible : on suppose que oui)
+function Test-GameRunning($dir) {
+    $procs = @(Get-Process -Name eurotrucks2 -ErrorAction SilentlyContinue)
+    if (-not $procs.Count) { return $false }
+    if (-not $dir) { return $true }
+    try {
+        if (-not ("RoadDeckProc" -as [type])) {
+            Add-Type -Namespace "" -Name RoadDeckProc -MemberDefinition @"
+[DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(uint a, bool i, int pid);
+[DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern bool QueryFullProcessImageName(IntPtr h, int f, System.Text.StringBuilder s, ref int n);
+public static string PathOf(int pid) { var h = OpenProcess(0x1000, false, pid); if (h == IntPtr.Zero) return null; try { var sb = new System.Text.StringBuilder(1024); int n = sb.Capacity; return QueryFullProcessImageName(h, 0, sb, ref n) ? sb.ToString() : null; } finally { CloseHandle(h); } }
+"@
+        }
+        foreach ($p in $procs) {
+            $exe = [RoadDeckProc]::PathOf($p.Id)
+            if (-not $exe -or $exe.StartsWith($dir.TrimEnd("\") + "\", [StringComparison]::OrdinalIgnoreCase)) { return $true }
+        }
+        return $false
+    } catch { return $true }
+}
+
 function Firewall($add) {
-    $cmd = 'netsh advfirewall firewall delete rule name="RoadDeck 8080" | Out-Null; netsh advfirewall firewall delete rule name="RoadDeck 8443" | Out-Null'
-    if ($add) { $cmd += '; netsh advfirewall firewall add rule name="RoadDeck 8080" dir=in action=allow protocol=TCP localport=8080 profile=private,domain; netsh advfirewall firewall add rule name="RoadDeck 8443" dir=in action=allow protocol=TCP localport=8443 profile=private,domain' }
+    $cmd = ($fwRules | ForEach-Object { "netsh advfirewall firewall delete rule name=`"$($_[0])`" | Out-Null" }) -join '; '
+    if ($add) { $cmd += '; ' + (($fwRules | ForEach-Object { "netsh advfirewall firewall add rule name=`"$($_[0])`" dir=in action=allow protocol=$($_[1]) localport=$($_[2]) profile=private,domain" }) -join '; ') }
     try {
         $p = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList "-NoProfile", "-Command", $cmd
         return $p.ExitCode -eq 0
     } catch { return $false }
+}
+
+# Arrêt du lanceur RoadDeck.exe installé dans $Destination (son serveur Node s'arrête avec lui)
+function Stop-RoadDeck {
+    Get-Process -Name RoadDeck -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($Destination, [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500 }
 }
 
 function Shortcut($lnk, $target, $workdir) {
@@ -87,7 +118,7 @@ function Shortcut($lnk, $target, $workdir) {
     $s.TargetPath = $target
     $s.WorkingDirectory = $workdir
     $ico = Join-Path $workdir "web\icons\roaddeck.ico"
-    if (Test-Path $ico) { $s.IconLocation = $ico }
+    if ($target -like "*.exe") { $s.IconLocation = "$target,0" } elseif (Test-Path $ico) { $s.IconLocation = $ico }
     $s.Description = "RoadDeck : écran de bord pour Euro Truck Simulator 2"
     $s.Save()
 }
@@ -95,9 +126,10 @@ function Shortcut($lnk, $target, $workdir) {
 # ------------------------------------------------------------------ désinstallation
 if ($Desinstaller) {
     Say "Désinstallation de RoadDeck" Cyan
-    if (Get-Process -Name eurotrucks2 -ErrorAction SilentlyContinue) { Say "Euro Truck Simulator 2 est lancé : fermez le jeu puis relancez." Red; exit 1 }
     $m = $null
     if (Test-Path $manifest) { $m = Get-Content $manifest -Raw -Encoding UTF8 | ConvertFrom-Json }
+    $g = if ($m -and $m.game) { $m.game } else { $Game }
+    if (Test-GameRunning $g) { Say "Euro Truck Simulator 2 est lancé : fermez le jeu puis relancez." Red; exit 1 }
     $files = @()
     if ($m) { $files = @($m.files) } elseif ($Game -or ($Game = Find-Game)) {
         $pl = Join-Path $Game "bin\win_x64\plugins"
@@ -106,6 +138,9 @@ if ($Desinstaller) {
     foreach ($f in $files) { if ($f -and (Test-Path $f)) { Remove-Item -Force $f; Say "  supprimé : $f" } }
     foreach ($l in @((Join-Path ([Environment]::GetFolderPath("Desktop")) "RoadDeck.lnk"), (Join-Path ([Environment]::GetFolderPath("Programs")) "RoadDeck.lnk"))) { if (Test-Path $l) { Remove-Item -Force $l; Say "  supprimé : $l" } }
     if ($m -and $m.firewall) { if (Firewall $false) { Say "  règles du pare-feu retirées" } else { Say "  règles du pare-feu « RoadDeck 8080/8443 » à retirer à la main (droits refusés)" Yellow } }
+    # lancement avec Windows (case du lanceur RoadDeck.exe)
+    Remove-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name "RoadDeck" -ErrorAction SilentlyContinue
+    Stop-RoadDeck
     # arrêt du serveur s'il tourne depuis ce dossier
     Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($Destination, [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     $keepData = -not $Tout
@@ -138,12 +173,14 @@ while (-not (Is-GameDir $Game)) {
     $Game = (Read-Host "Collez le dossier du jeu (celui qui contient bin, base.scs, def.scs...)").Trim('"', ' ')
 }
 Say "Jeu : $Game"
-if (Get-Process -Name eurotrucks2 -ErrorAction SilentlyContinue) { Say "$gameName est lancé : fermez le jeu puis relancez l'installation." Red; exit 1 }
+# jeu lancé depuis ce dossier (plugins verrouillés)
+if (Test-GameRunning $Game) { Say "$gameName est lancé : fermez le jeu puis relancez l'installation." Red; exit 1 }
 
 $installed = @()
 # 1. programme
 $same = (Resolve-Path $here).Path.TrimEnd("\") -ieq ([IO.Path]::GetFullPath($Destination)).TrimEnd("\")
 if (-not $same) {
+    Stop-RoadDeck
     Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($Destination, [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { Say "Arrêt de RoadDeck en cours d'exécution..."; Stop-Process -Id $_.ProcessId -Force }
     New-Item -ItemType Directory -Force $Destination | Out-Null
     # données gardées d'une version à l'autre : server\data, server\cert, server\cache
@@ -171,9 +208,10 @@ if ($screen) {
     Say "Écran GPS : $plugins\roaddeck_screen.dll et $modDir\RoadDeck_Screen.scs" Green
 }
 
-# 3. raccourcis
+# 3. raccourcis (vers le lanceur RoadDeck.exe ; RoadDeck.bat pour un paquet sans lanceur)
+$target = Join-Path $Destination "RoadDeck.exe"
+if (-not (Test-Path (Join-Path $here "RoadDeck.exe"))) { $target = Join-Path $Destination "RoadDeck.bat" }
 if (-not $SansRaccourcis) {
-    $target = Join-Path $Destination "RoadDeck.bat"
     foreach ($d in [Environment]::GetFolderPath("Desktop"), [Environment]::GetFolderPath("Programs")) {
         if ($d) { Shortcut (Join-Path $d "RoadDeck.lnk") $target $Destination }
     }
@@ -185,7 +223,7 @@ $fw = $false
 $wantFw = if ($PareFeu) { $PareFeu -eq "oui" } else { Ask "Autoriser le téléphone/la tablette à se connecter (règle du pare-feu Windows, réseau privé, droits administrateur) ?" $true }
 if ($wantFw) {
     $fw = Firewall $true
-    if ($fw) { Say "Pare-feu : ports 8080 et 8443 ouverts en réseau privé" Green } else { Say "Pare-feu non modifié (droits refusés) : relancez l'installation ou autorisez Node.js quand Windows le demande." Yellow }
+    if ($fw) { Say "Pare-feu : ports 8080, 8443 et 80 et mDNS (roaddeck.local) ouverts en réseau privé" Green } else { Say "Pare-feu non modifié (droits refusés) : relancez l'installation ou autorisez Node.js quand Windows le demande." Yellow }
 }
 
 # 5. voix
@@ -201,9 +239,10 @@ if ($wantVoice) {
 Say ""
 Say "RoadDeck est installé." Green
 Say "Ensuite :"
-Say " 1. lancez « RoadDeck » (raccourci du Bureau) : au premier lancement, la carte est générée à partir des"
+Say " 1. lancez « RoadDeck » (raccourci du Bureau) : sa fenêtre affiche un grand QR code et l'état du jeu ; RoadDeck"
+Say "    reste ensuite près de l'horloge de Windows. Au premier lancement, la carte est générée à partir des"
 Say "    fichiers du jeu (une à deux minutes), l'avancement s'affiche dans l'appli ;"
-Say " 2. ouvrez sur le téléphone l'adresse affichée (ou scannez le QR code de la page qui s'ouvre) ;"
+Say " 2. sur le téléphone (même Wi-Fi) : scannez le QR code, ou ouvrez roaddeck.digi-nord.eu/go ;"
 Say " 3. dans le jeu : acceptez le message sur les « fonctions avancées du SDK » au premier lancement, et activez"
 Say "    « RoadDeck Screen » dans le gestionnaire de mods si vous voulez la carte sur l'écran GPS de la cabine."
-if (-not $Silencieux) { if (Ask "Lancer RoadDeck maintenant ?" $true) { Start-Process (Join-Path $Destination "RoadDeck.bat") -WorkingDirectory $Destination } }
+if (-not $Silencieux) { if (Ask "Lancer RoadDeck maintenant ?" $true) { Start-Process $target -WorkingDirectory $Destination } }
