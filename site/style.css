@@ -189,15 +189,20 @@ section { padding: clamp(56px, 8vw, 104px) 0; border-bottom: 1px solid var(--lin
 
 /* En jeu : section mise en avant juste après le héro */
 .ingame { background: #0e1013; }
-.shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.shots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 760px) { .shots { grid-template-columns: 1fr; } }
 .shots figure { margin: 0; padding: 10px; }
 .shots figure:first-child { grid-column: 1 / -1; padding: clamp(10px, 1.4vw, 16px); }
 .shots img { border-radius: 10px; width: 100%; }
 .shots a { display: block; border-radius: 10px; }
 .shots figcaption { display: block; padding: 12px 4px 2px; }
+.shots figcaption b { font-weight: 600; }
+.cab .apercu { margin-top: 16px; }
 .hero-shot { margin: 0; background: var(--s1); border: 1px solid var(--line-2); border-radius: 22px; padding: 10px; }
 .hero-shot img { border-radius: 13px; width: 100%; }
-.hero-shot figcaption { color: var(--text-3); font-size: 14px; padding: 10px 6px 2px; }
+.hero-shot figcaption { color: var(--text-3); font-size: 14px; line-height: 1.45; padding: 10px 6px 2px; }
+.hero-shot figcaption b { color: var(--text-2); font-weight: 600; }
+.hero .hero-shot { max-width: 500px; justify-self: center; }
 
 /* Installation */
 .steps { list-style: none; padding: 0; counter-reset: step; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
