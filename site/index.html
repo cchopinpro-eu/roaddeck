@@ -64,6 +64,7 @@
         <li><a href="#fonctions">Fonctions</a></li>
         <li><a href="#captures">Captures</a></li>
         <li><a href="#en-jeu">En jeu</a></li>
+        <li><a href="#classement">Classement</a></li>
         <li><a href="#installation">Installation</a></li>
         <li><a href="#faq">FAQ</a></li>
         <li><a href="#contribuer">Contribuer</a></li>
@@ -184,6 +185,37 @@
           <figcaption><b>Carte et mods</b>Ce qui a été détecté, les mondes générés, et la main si la détection se trompe.</figcaption>
         </figure>
       </div>
+    </div>
+  </section>
+
+  <section id="classement" class="lb" aria-labelledby="t-classement" data-api="https://roaddeck-api.digi-nord.eu">
+    <div class="wrap">
+      <div class="head">
+        <span class="kicker">RoadDeck VTC</span>
+        <h2 id="t-classement">Classement VTC : les meilleures journées</h2>
+        <p>Le mode VTC fait de votre partie une journée de chauffeur : demandes de course, client à prendre et à déposer, note de conduite. Ceux qui le veulent partagent le résumé de leur journée sous un pseudo.</p>
+      </div>
+      <div class="lb-box">
+        <div class="lb-bar">
+          <div class="lb-tabs" role="group" aria-label="Période du classement">
+            <button type="button" data-period="day" aria-pressed="false">Aujourd’hui</button>
+            <button type="button" data-period="week" aria-pressed="true">7 jours</button>
+            <button type="button" data-period="all" aria-pressed="false">Depuis le début</button>
+          </div>
+          <p class="lb-meta" aria-live="polite"></p>
+        </div>
+        <div class="lb-table" hidden>
+          <table>
+            <caption class="visually-hidden">Meilleures journées VTC, une par joueur</caption>
+            <thead>
+              <tr><th scope="col">Rang</th><th scope="col">Pseudo</th><th scope="col" class="num">Gains nets</th><th scope="col" class="num">Courses</th><th scope="col" class="num">Note</th><th scope="col" class="num opt">Km</th><th scope="col" class="opt">Jour</th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p class="lb-empty">Classement bientôt disponible.</p>
+      </div>
+      <p class="lb-note">Facultatif et anonyme : la participation se règle dans la page VTC de l’appli (désactivée par défaut). Seuls le pseudo choisi et le résumé de la journée (gains, courses, note, kilomètres) sont publiés ; une journée par joueur et par période, la meilleure.</p>
     </div>
   </section>
 
@@ -402,8 +434,9 @@
       </ul>
     </div>
     <p>RoadDeck est un projet indépendant, non affilié à SCS Software. Euro Truck Simulator 2 et SCS Software sont des marques de SCS Software s.r.o. Les autres marques citées appartiennent à leurs propriétaires.</p>
-    <p>Cette page n’utilise ni cookie, ni traceur, ni ressource externe.</p>
+    <p>Cette page n’utilise ni cookie, ni traceur. Seule ressource externe : le classement VTC, lu sur <code>roaddeck-api.digi-nord.eu</code> (lecture seule, sans cookie ; adresses IP non conservées).</p>
   </div>
 </footer>
+<script src="classement.js" defer></script>
 </body>
 </html>

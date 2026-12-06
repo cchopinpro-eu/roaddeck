@@ -204,6 +204,39 @@ section { padding: clamp(56px, 8vw, 104px) 0; border-bottom: 1px solid var(--lin
 .hero-shot figcaption b { color: var(--text-2); font-weight: 600; }
 .hero .hero-shot { max-width: 500px; justify-self: center; }
 
+/* Classement VTC (classement.js) */
+.lb-box { background: var(--s1); border: 1px solid var(--line); border-radius: var(--r-l); padding: clamp(16px, 2.4vw, 26px); }
+.lb-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin-bottom: 18px; }
+.lb-tabs { display: inline-flex; gap: 4px; padding: 4px; background: var(--bg); border: 1px solid var(--line-2); border-radius: var(--r-m); }
+.lb-tabs button {
+  font: inherit; font-size: 15px; font-weight: 650; color: var(--text-2); background: transparent; border: 0; cursor: pointer;
+  padding: 8px 14px; border-radius: var(--r-s); min-height: 40px; transition: background-color .15s, color .15s;
+}
+.lb-tabs button:hover { color: var(--text); background: var(--s2); }
+.lb-tabs button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.lb-meta { margin: 0; color: var(--text-3); font-size: 14.5px; }
+.lb[aria-busy="true"] .lb-table, .lb[aria-busy="true"] .lb-empty { opacity: .55; }
+.lb-table { overflow-x: auto; }
+.lb table { width: 100%; border-collapse: collapse; font-size: 16px; font-variant-numeric: tabular-nums; }
+.lb th { text-align: left; color: var(--text-3); font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; padding: 0 12px 10px; border-bottom: 1px solid var(--line-2); white-space: nowrap; }
+.lb td { padding: 12px; border-bottom: 1px solid var(--line); color: var(--text-2); white-space: nowrap; }
+.lb tbody tr:last-child td { border-bottom: 0; }
+.lb .num { text-align: right; }
+.lb td.rk { width: 3.5em; font-weight: 800; color: var(--text-3); }
+.lb td.ps { color: var(--text); font-weight: 650; white-space: normal; overflow-wrap: anywhere; }
+.lb td.net { color: var(--text); font-weight: 700; }
+.lb tr.top1 td.rk { color: var(--accent); }
+.lb tr.top2 td.rk, .lb tr.top3 td.rk { color: var(--text); }
+.lb tr.top1 td.net { color: var(--guide-hi); }
+.lb-empty { margin: 0; padding: 26px 8px; text-align: center; color: var(--text-2); font-size: 17px; background: var(--bg); border: 1px dashed var(--line-2); border-radius: var(--r-m); }
+.lb-note { margin: 16px 0 0; max-width: 860px; color: var(--text-3); font-size: 14.5px; }
+@media (max-width: 640px) {
+  .lb .opt { display: none; }
+  .lb td, .lb th { padding-left: 8px; padding-right: 8px; }
+  .lb-tabs { width: 100%; }
+  .lb-tabs button { flex: 1; padding: 8px 6px; font-size: 14px; }
+}
+
 /* Installation */
 .steps { list-style: none; padding: 0; counter-reset: step; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .steps > li { counter-increment: step; background: var(--s1); border: 1px solid var(--line); border-radius: var(--r-l); padding: 22px 22px 24px; display: flex; flex-direction: column; }
