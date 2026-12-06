@@ -7,7 +7,9 @@
 // - A* (coût = temps estimé, heuristique = distance euclidienne / vitesse max), sens uniques respectés
 // - manœuvres déduites de la géométrie (angle entrée/sortie aux carrefours où il y a vraiment un choix) ;
 //   ronds-points : nature du prefab donnée par la carte générée (forme de ses trajets, tools/build-map.js), à défaut
-//   (graphe d'idf-map.fr) titre du prefab ou forme de la trajectoire ;
+//   (graphe d'idf-map.fr) titre du prefab ou forme de la trajectoire ; giratoires faits de plusieurs routes à sens
+//   unique et raccords (cartes mod, ex. Torcy) : anneau orienté reconnu au chargement (_findRings : boucle de moins
+//   de 650 m, quasi circulaire, rayon 10 à 90 m, au moins 3 branches), annoncé « Au rond-point, prenez la Ne sortie » ;
 // - graphe généré (RDG v2) : altitude des points (accroche du camion sous / sur un pont) et nombre de voies (chaussée
 //   principale d'une sortie d'autoroute)
 //
@@ -68,6 +70,10 @@ const ALT_TOL_M = 3;
 const ALT_PEN_PER_M = 8;
 const ALT_TRUST_M = 4;
 const DIR_LOOKAHEAD_M = 8000;
+// Giratoires formés de plusieurs tronçons (Router._findRings) : périmètre et rayon de l'anneau
+const RING_MAX_PERIM_M = 650;
+const RING_MIN_R_M = 10;
+const RING_MAX_R_M = 90;
 
 function stripBom(s) { return s.charCodeAt(0) === 0xfeff ? s.slice(1) : s; }
 // Graphe généré depuis les fichiers du jeu (tools/build-map.js, data/map/<monde>/graph.bin, format RDG1)
@@ -397,6 +403,120 @@ class Router {
     for (let e = 0; e < E; e++) if (valid(e) && !(eFlags[e] & 1) && (this.eClass[e] === 1 || this.eClass[e] === 2)) { nodeFast[eFrom[e]] = 1; nodeFast[eTo[e]] = 1; }
     this.nodeFast = nodeFast;
     Object.assign(this, { sdx, sdz, edx, edz, eTurn });
+    this._findRings();
+  }
+
+  // Giratoires « en morceaux » : anneau formé de plusieurs tronçons de route à sens unique raccordés par de petits
+  // prefabs (raccords « …_road_joint_short », T invisibles…), sans prefab de rond-point. Aucun carrefour n'y est un
+  // rond-point : sans ça, le passage était annoncé « tournez à gauche » à chaque raccord.
+  // Détection par la forme du graphe seul (pas par la classe des routes : ces anneaux sont souvent faits de routes de
+  // bretelle, classées autoroute) : boucle orientée courte (au plus RING_MAX_PERIM_M) passant par une route à sens
+  // unique courbe, qui tourne autour d'un centre dans un seul sens (balayage d'un tour complet, sans retour en
+  // arrière), à peu près circulaire (rayons entre 0,75 et 1,25 fois le rayon moyen ; pas de coin de pâté de
+  // maisons), avec au moins 3 branches. Les boucles d'échangeur (bretelles en trèfle, demi-tours par les ponts) ne
+  // sont ni courtes ni circulaires : elles ne passent pas.
+  _findRings() {
+    const { E, N, eFrom, eTo, eLen, eFlags, out, inn, P, pStart, pCount, eTurn } = this;
+    const ringOf = new Int32Array(E).fill(-1), ringNode = new Int32Array(N).fill(-1);
+    const rings = [];
+    this.ringOf = ringOf; this.ringNode = ringNode; this.rings = rings;
+    const usable = (e) => eFrom[e] >= 0 && eTo[e] >= 0 && pCount[e] >= 2 && !(eFlags[e] & 8) && eLen[e] < 400 &&
+      (eFlags[e] & 1 ? !this.restrictedPrefabs.has(this.ePrefab[e]) : !!(eFlags[e] & 4));
+    const isRev = (a, b) => eFrom[a] === eTo[b] && eTo[a] === eFrom[b];
+    const dist = new Map(), prev = new Map();
+    for (let e0 = 0; e0 < E; e0++) {
+      if (eFlags[e0] & 1 || ringOf[e0] >= 0 || !usable(e0) || (Math.abs(eTurn[e0]) < 8 && eLen[e0] > 80)) continue;
+      // plus court retour de la fin de e0 à son début (Dijkstra borné, petit tas binaire)
+      const s = eTo[e0], goal = eFrom[e0];
+      dist.clear(); prev.clear();
+      dist.set(s, eLen[e0]);
+      const heap = new Heap();
+      heap.push(eLen[e0], s);
+      let found = false;
+      while (heap.size) {
+        const u = heap.pop(), d = heap.lastKey;
+        if (d > dist.get(u)) continue;
+        if (u === goal) { found = true; break; }
+        const inE = prev.has(u) ? prev.get(u) : e0;
+        for (let k = out.start[u]; k < out.start[u + 1]; k++) {
+          const f = out.list[k];
+          if (f === e0 || isRev(inE, f) || !usable(f)) continue;
+          const nd = d + eLen[f];
+          if (nd > RING_MAX_PERIM_M) continue;
+          const v = eTo[f];
+          if (!dist.has(v) || nd < dist.get(v)) { dist.set(v, nd); prev.set(v, f); heap.push(nd, v); }
+        }
+      }
+      if (!found) continue;
+      const cyc = [e0];
+      for (let u = goal; u !== s;) { const f = prev.get(u); cyc.push(f); u = eFrom[f]; }
+      cyc.splice(1, cyc.length - 1, ...cyc.slice(1).reverse());
+      if (cyc.some((f) => ringOf[f] >= 0)) continue;
+      // forme : centre (moyenne pondérée par la longueur), rayons, balayage angulaire autour du centre
+      let L = 0, cx = 0, cz = 0;
+      for (const f of cyc) for (let j = pStart[f] + 1; j < pStart[f] + pCount[f]; j++) {
+        const l = Math.hypot(P[2 * j] - P[2 * j - 2], P[2 * j + 1] - P[2 * j - 1]);
+        cx += ((P[2 * j] + P[2 * j - 2]) / 2) * l; cz += ((P[2 * j + 1] + P[2 * j - 1]) / 2) * l; L += l;
+      }
+      if (L < 2 * Math.PI * RING_MIN_R_M) continue;
+      cx /= L; cz /= L;
+      let sweep = 0, fw = 0, bw = 0, pa = null, rSum = 0, rMin = Infinity, rMax = 0, n = 0;
+      const pts = [];
+      for (const f of cyc) for (let j = pStart[f]; j < pStart[f] + pCount[f]; j++) {
+        const x = P[2 * j], z = P[2 * j + 1], rr = Math.hypot(x - cx, z - cz);
+        pts.push(x, z);
+        rSum += rr; n++; if (rr < rMin) rMin = rr; if (rr > rMax) rMax = rr;
+        const a = Math.atan2(z - cz, x - cx);
+        if (pa !== null) {
+          let da = a - pa;
+          while (da > Math.PI) da -= 2 * Math.PI;
+          while (da < -Math.PI) da += 2 * Math.PI;
+          sweep += da; if (da > 0) fw += da; else bw -= da;
+        }
+        pa = a;
+      }
+      const rm = rSum / n;
+      if (Math.abs(sweep) * DEG < 330 || Math.min(fw, bw) * DEG > 20) continue;
+      if (rm < RING_MIN_R_M || rm > RING_MAX_R_M || rMin < 0.75 * rm || rMax > 1.25 * rm || rMax > 1.36 * rMin) continue;
+      // pas de coin (pâté de maisons à sens unique) : cap des cordes de 8 m, à 16 m d'écart, sur la boucle
+      // rééchantillonnée tous les 2 m
+      const rs = [];
+      {
+        let carry = 0;
+        rs.push(pts[0], pts[1]);
+        for (let i = 2; i < pts.length; i += 2) {
+          const l = Math.hypot(pts[i] - pts[i - 2], pts[i + 1] - pts[i - 1]);
+          let t = 2 - carry;
+          for (; t <= l; t += 2) rs.push(pts[i - 2] + ((pts[i] - pts[i - 2]) * t) / l, pts[i - 1] + ((pts[i + 1] - pts[i - 1]) * t) / l);
+          carry = (carry + l) % 2;
+        }
+      }
+      const chord = (i) => Math.atan2(rs[2 * i + 9] - rs[2 * i + 1], rs[2 * i + 8] - rs[2 * i]);
+      let corner = 0;
+      for (let i = 0; 2 * (i + 12) + 1 < rs.length; i++) {
+        let da = chord(i + 8) - chord(i);
+        while (da > Math.PI) da -= 2 * Math.PI;
+        while (da < -Math.PI) da += 2 * Math.PI;
+        corner = Math.max(corner, Math.abs(da) * DEG);
+      }
+      if (corner > 100) continue;
+      // au moins 3 branches (entrées ou sorties) raccordées à l'anneau
+      const nodes = new Set();
+      for (const f of cyc) { nodes.add(eFrom[f]); nodes.add(eTo[f]); }
+      const onCyc = new Set(cyc);
+      let branches = 0;
+      for (const v of nodes) {
+        let b = false;
+        for (let k = out.start[v]; k < out.start[v + 1] && !b; k++) { const f = out.list[k]; if (!onCyc.has(f) && !nodes.has(eTo[f])) b = true; }
+        for (let k = inn.start[v]; k < inn.start[v + 1] && !b; k++) { const f = inn.list[k]; if (!onCyc.has(f) && !nodes.has(eFrom[f])) b = true; }
+        if (b) branches++;
+      }
+      if (branches < 3) continue;
+      const id = rings.length;
+      rings.push({ id, x: cx, z: cz, r: rm, ccw: sweep < 0, edges: cyc, nodes });
+      for (const f of cyc) ringOf[f] = id;
+      for (const v of nodes) ringNode[v] = id;
+    }
   }
 
   // Pénalité (s) pour enchaîner l'arête e puis l'arête f
@@ -952,28 +1072,101 @@ class Router {
     return { ac, alts, gap, natural, exits, chosen, entry, prefab: U.prefab };
   }
 
+  // Anneau (giratoire en morceaux) de chaque étape de l'itinéraire, -1 sinon : arêtes de l'anneau, plus les courbes de
+  // prefab qui y entrent ou en sortent. Une suite d'étapes qui ne fait que toucher un nœud de l'anneau sans en
+  // emprunter un tronçon n'en fait pas partie.
+  _ringLegs(legs) {
+    const res = new Int32Array(legs.length).fill(-1);
+    if (!this.rings || !this.rings.length) return res;
+    const { ringOf, ringNode, eFrom, eTo, eFlags } = this;
+    for (let i = 0; i < legs.length; i++) {
+      const e = legs[i].edge;
+      if (ringOf[e] >= 0) res[i] = ringOf[e];
+      else if (eFlags[e] & 1) res[i] = ringNode[eTo[e]] >= 0 ? ringNode[eTo[e]] : ringNode[eFrom[e]];
+    }
+    for (let i = 0; i < legs.length;) {
+      if (res[i] < 0) { i++; continue; }
+      let j = i, onRing = false;
+      while (j < legs.length && res[j] === res[i]) { if (ringOf[legs[j].edge] === res[i]) onRing = true; j++; }
+      if (!onRing) for (let k = i; k < j; k++) res[k] = -1;
+      i = j;
+    }
+    return res;
+  }
+
+  // Sortie prise sur un anneau (unité U de _maneuvers) : { exit: numéro (1 = première), count: sorties comptées }, ou
+  // null si l'itinéraire s'arrête sur l'anneau. Les branches sont comptées dans l'ordre de passage, à partir de
+  // l'entrée (ou du camion s'il démarre sur l'anneau) ; plusieurs voies vers la même route (moins de 12 m) = une
+  // branche ; la branche par laquelle on est arrivé (demi-tour) n'est pas comptée.
+  _ringExit(legs, U) {
+    const { ringOf, eFrom, eTo, eFlags, out, nx, nz } = this;
+    const R = this.rings[U.ring];
+    let kFirst = -1, kLast = -1;
+    for (let k = U.i0; k <= U.i1; k++) if (ringOf[legs[k].edge] === U.ring) { if (kFirst < 0) kFirst = k; kLast = k; }
+    if (kLast < 0 || kLast + 1 >= legs.length) return null;
+    const exitEdge = legs[kLast + 1].edge;
+    // point d'arrivée sur l'anneau (début de la courbe d'entrée, ou de la route qui y mène)
+    const ia = U.i0 < kFirst ? U.i0 : Math.max(0, kFirst - 1);
+    const ax = nx[eFrom[legs[ia].edge]], az = nz[eFrom[legs[ia].edge]];
+    const fromStart = kFirst === 0 && legs[0].a > 0;
+    const groups = []; // [x, z, choisie]
+    const addExit = (f, chosen) => {
+      // position de la branche : ~10 m après le nœud de l'anneau
+      const s = this.pStart[f], c = this.pCount[f], P = this.P;
+      let j = s + 1, acc = 0;
+      while (j < s + c - 1 && acc < 10) { acc += Math.hypot(P[2 * j] - P[2 * j - 2], P[2 * j + 1] - P[2 * j - 1]); if (acc < 10) j++; }
+      const x = P[2 * j], z = P[2 * j + 1];
+      if (!chosen && Math.hypot(nx[eTo[f]] - ax, nz[eTo[f]] - az) < 15) return; // retour par la branche d'arrivée
+      const g = groups.find((q) => Math.hypot(q[0] - x, q[1] - z) < 12);
+      if (g) { if (chosen) g[2] = true; } else groups.push([x, z, chosen]);
+    };
+    for (let k = kFirst; k <= kLast; k++) {
+      if (k === kFirst && fromStart) continue; // nœud derrière le camion
+      const u = eFrom[legs[k].edge], inE = k > 0 ? legs[k - 1].edge : -1;
+      for (let q = out.start[u]; q < out.start[u + 1]; q++) {
+        const f = out.list[q];
+        if (ringOf[f] === U.ring || R.nodes.has(eTo[f]) || eFlags[f] & 8 || f === legs[k].edge) continue;
+        if (inE >= 0 && eFrom[f] === eTo[inE] && eTo[f] === eFrom[inE]) continue;
+        if (eFlags[f] & 1 && !this._branchDir(eTo[f], this.ePrefab[f])) continue; // branche non empruntable
+        addExit(f, false);
+      }
+    }
+    addExit(exitEdge, true);
+    const n = groups.findIndex((g) => g[2]);
+    return { exit: n + 1, count: groups.length };
+  }
+
   _maneuvers(legs, legS, route) {
     const { pts, cum, length } = route;
     // Unités : arêtes consécutives d'un même prefab. Un passage (pont, écoduc, raccord à deux nœuds) n'est pas un
     // carrefour : c'est la route qui continue (rien à y annoncer, et il ne doit pas souder deux carrefours voisins).
-    const units = []; // { prefab|null, i0, i1, s0, s1 }
+    // Giratoire en morceaux (Router._findRings) : courbe d'entrée, tronçons et raccords de l'anneau, courbe de sortie
+    // = une seule unité « anneau » (ring), annoncée « au rond-point, prenez la Ne sortie ».
+    const ringLeg = this._ringLegs(legs);
+    const units = []; // { prefab|null, ring?, i0, i1, s0, s1 }
     for (let i = 0; i < legs.length; i++) {
       let pf = this._prefabOf(legs[i].edge);
       if (pf && this.passPrefabs.has(pf)) pf = null;
       const s0 = legS[i];
       const s1 = i + 1 < legs.length ? legS[i + 1] : length;
       const last = units[units.length - 1];
+      if (ringLeg[i] >= 0) {
+        if (last && last.ring === ringLeg[i]) { last.i1 = i; last.s1 = s1; continue; }
+        units.push({ prefab: 'ring:' + ringLeg[i], ring: ringLeg[i], i0: i, i1: i, s0, s1 });
+        continue;
+      }
       if (pf && last && last.prefab === pf) { last.i1 = i; last.s1 = s1; continue; }
       units.push({ prefab: pf, i0: i, i1: i, s0, s1 });
     }
     // Carrefours = unités prefab ; on fusionne les carrefours séparés par moins de MERGE_GAP_M de route, tant que le
-    // groupe reste compact (MERGE_MAX_M) : un carrefour de ville en plusieurs prefabs, pas une enfilade de bretelles
+    // groupe reste compact (MERGE_MAX_M) : un carrefour de ville en plusieurs prefabs, pas une enfilade de bretelles.
+    // Un anneau reste seul.
     const juncs = [];
     for (const U of units) {
       if (!U.prefab) continue;
       const prev = juncs[juncs.length - 1];
-      if (prev && U.s0 - prev.s1 < MERGE_GAP_M && U.s1 - prev.s0 <= MERGE_MAX_M) { prev.parts.push(U); prev.s1 = U.s1; continue; }
-      juncs.push({ parts: [U], s0: U.s0, s1: U.s1 });
+      if (U.ring === undefined && prev && !prev.ring && U.s0 - prev.s1 < MERGE_GAP_M && U.s1 - prev.s0 <= MERGE_MAX_M) { prev.parts.push(U); prev.s1 = U.s1; continue; }
+      juncs.push({ parts: [U], s0: U.s0, s1: U.s1, ring: U.ring !== undefined });
     }
 
     const isRoundPf = (pf) => this.roundPrefabs.has(pf);
@@ -985,6 +1178,25 @@ class Router {
     const mans = [];
     for (let ji = 0; ji < juncs.length; ji++) {
       const J = juncs[ji];
+      if (J.ring) {
+        // giratoire en morceaux : numéro de sortie compté le long de l'anneau (départ sur l'anneau : depuis le camion)
+        const U = J.parts[0];
+        const ex = this._ringExit(legs, U);
+        if (!ex) continue; // fin de l'itinéraire sur l'anneau, ou anneau seulement effleuré
+        const sIn = J.s0, sOut = J.s1;
+        const din = dirBetween(pts, cum, Math.max(0, sIn - 30), sIn);
+        const dout = dirBetween(pts, cum, sOut, Math.min(length, sOut + 30));
+        const ang = angleDeg(din[0], din[1], dout[0], dout[1]);
+        const [mx, mz] = pointAt(pts, cum, sIn);
+        const m = { s: Math.round(sIn * 10) / 10, x: Math.round(mx * 10) / 10, z: Math.round(mz * 10) / 10, angle: Math.round(ang), type: 'roundabout', exit: ex.exit };
+        m.text = maneuverText(m);
+        m.short = maneuverShort(m);
+        const pfs = [];
+        for (let k = U.i0; k <= U.i1; k++) { const pf = this._prefabOf(legs[k].edge); if (pf && !pfs.includes(pf)) pfs.push(pf); }
+        Object.defineProperty(m, 'dbg', { value: { prefabs: pfs, ring: U.ring, i0: U.i0, i1: U.i1, sIn, sOut, ang, alts: ex.count - 1, shape: false } });
+        mans.push(m);
+        continue;
+      }
       if (J.s0 < 1 && J.parts[0].i0 === 0 && legs[0].a > 0) continue; // départ au milieu d'un carrefour
       const parts = J.parts.filter((U) => !this.restrictedPrefabs || !this.restrictedPrefabs.has(U.prefab));
       if (!parts.length) continue; // manœuvres internes à un dépôt / parking : non annoncées

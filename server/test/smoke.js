@@ -72,6 +72,21 @@ const ok = (cond, msg) => { console.log(`${cond ? 'OK   ' : 'ECHEC'} ${msg}`); i
     }).on('error', (e) => res({ status: 0, err: e.message })));
     ok(hs.status === 200, `HTTPS :${HTTPS_PORT}/api/info -> ${hs.status || hs.err} (SAN : ${hs.cert && hs.cert.subjectaltname})`);
   }
+  // Vue de l'écran GPS en jeu pilotée par les boutons de la carte (pas sur le serveur réel : réglage partagé)
+  if (PORT !== 8080) {
+    const v0 = (await post('/api/ingame/view', { reset: true, north: false })).json;
+    const zin = (await post('/api/ingame/view', { zoom: 'in' })).json;
+    const zin2 = (await post('/api/ingame/view', { zoom: 'in' })).json;
+    const zout = (await post('/api/ingame/view', { zoom: 'out' })).json;
+    ok(v0 && v0.ok && v0.zoom === null && zin.zoom > 0 && zin2.zoom < zin.zoom && zout.zoom === zin.zoom,
+      `POST /api/ingame/view : automatique -> zoom + ${zin.zoom} -> ${zin2.zoom} -> zoom − ${zout.zoom} m/px`);
+    const nn = (await post('/api/ingame/view', { north: true })).json;
+    const info = JSON.parse((await get('/ingame/info')).body);
+    ok(nn.north === true && info.view && info.view.north === true && info.view.zoom === zout.zoom && JSON.parse((await get('/api/ingame')).body).north === true,
+      'nord en haut : gardé par le serveur, appliqué à la scène (/ingame/info)');
+    const rs = (await post('/api/ingame/view', { reset: true, north: false })).json;
+    ok(rs.zoom === null && rs.north === false && (await post('/api/ingame/view', { zoom: 'x' })).status === 400, 'recentrer : zoom automatique ; zoom invalide refusé (400)');
+  }
   const st = JSON.parse((await get('/api/state')).body);
   ok(st && st.t === 'state', `/api/state -> mode=${st && st.mode}, vitesse=${st && st.speedKmh.toFixed(1)} km/h`);
 

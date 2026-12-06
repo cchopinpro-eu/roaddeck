@@ -120,8 +120,11 @@ n fois : u8 type | u8 classe/couleur | u8 largeur×4 (m) | u8 ordre z | u32 npts
   - 4 : ferry (0) ou train (1).
 - **Octet 2** : largeur × 4 en mètres pour une route ; pour un polygone de prefab de couleur 0 (chaussée), **classe de la route** qui y arrive (1 à 6, 0 : inconnue). Classe des nœuds du prefab qui touchent le polygone, sinon la moins importante des routes du prefab. Les chaussées des carrefours, raccords de bretelle et ponts sont ainsi dessinées dans la couleur de leur route (pas de « trou » sombre dans une autoroute).
 - **Traversées de carrefours** (niveaux 1 et 2, entre grandes routes) : dans la classe et la largeur de la route qui y aboutit.
+- **Classe d'affichage** : un petit groupe de routes rapides (classe 1 ou 2, moins de 1 500 m au total, prefabs reliés compris) raccordé seulement à des routes ordinaires prend la classe de ces routes. Certaines cartes mod posent des gabarits « autoroute » pour un giratoire ou ses accès (Torcy) ; sans cela, ils sortaient en deux tons au milieu du réseau local.
+- **Raccords à branche morte** : un prefab dont un nœud ne mène à rien (ex. `fr_exit_road_joint_short`) et qui relie exactement deux routes est dessiné comme une route (type 1) entre ces deux nœuds, dans leur classe et leur largeur. Ses polygones ne sont pas dessinés : plus de moignon ni d'entaille à la jonction.
 - **Ordre** : les éléments sont triés par `z` croissant.
-- **Service** : le serveur sert les tuiles sous `/map/<monde>/tiles/<n>/<cx>_<cz>.bin`, telles quelles en gzip si le client l'accepte.
+- **Service** : le serveur sert les tuiles sous `/map/<monde>/tiles/<n>/<cx>_<cz>.bin`, telles quelles en gzip si le client l'accepte. Elles restent 24 h en cache ; l'appli ajoute `?v=<version du monde>` à l'adresse et vide son cache quand la version change : une carte régénérée s'affiche sans attendre.
+- **Dessin** : l'appli arrondit les sommets peu marqués des routes (moins de 40°) pour masquer l'échantillonnage du jeu (un point tous les 7 à 8 m).
 
 ## cities.json
 

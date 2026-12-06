@@ -11,5 +11,5 @@ if not exist node_modules (
   echo Installation des dependances...
   call npm install --no-fund --no-audit || (pause & exit /b 1)
 )
-call run.cmd
+call .\run.cmd
 pause

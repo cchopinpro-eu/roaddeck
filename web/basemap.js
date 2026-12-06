@@ -56,6 +56,13 @@ async function bmPollWorld() {
     BASEMAP.available = BASEMAP.worlds.length > 0;
     const w = j.world || null;
     if (w !== BASEMAP.world) { BASEMAP.world = w; BASEMAP.gen++; }
+    // carte régénérée : les tuiles sont demandées avec ?v=<version> (sinon le cache HTTP de 24 h du navigateur
+    // resservait les anciennes) et tout ce qui est en mémoire est oublié
+    const ver = j.version || '';
+    if (ver !== BASEMAP.version) {
+      if (BASEMAP.version !== undefined) { bmCells.clear(); bmTiles.clear(); BASEMAP.index.clear(); BASEMAP.gen++; }
+      BASEMAP.version = ver;
+    }
     if (w && !BASEMAP.index.has(w)) {
       const idx = await bmJson(`map/${w}/tiles/index.json`);
       BASEMAP.cells = idx.lods.map((l) => l.cell);
@@ -120,7 +127,7 @@ function bmCell(world, lod, cx, cz, now) {
   if (!c) {
     c = { state: 'loading', feats: null, used: now };
     bmCells.set(key, c);
-    bmQueue.push({ key, url: `map/${world}/tiles/${lod}/${k}.bin` });
+    bmQueue.push({ key, url: `map/${world}/tiles/${lod}/${k}.bin${BASEMAP.version ? '?v=' + encodeURIComponent(BASEMAP.version) : ''}` });
     bmPump();
     if (bmCells.size > BM_MAX_CELLS) {
       const old = [...bmCells.entries()].filter(([, v]) => v.state === 'ready').sort((a, b) => a[1].used - b[1].used);
@@ -164,6 +171,25 @@ function bmTracePath(ctx, pts, close) {
   ctx.moveTo(pts[0], pts[1]);
   for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
   if (close) ctx.closePath();
+}
+
+// Axe d'une route, lissé : les routes du jeu sont des courbes échantillonnées tous les 7 à 8 m environ ; en vue
+// rapprochée, les facettes se voyaient (anneau de giratoire en polygone). Chaque sommet peu marqué (moins de 40°) est
+// arrondi par une courbe du second degré entre les milieux de ses deux segments (écart à l'axe de quelques
+// centimètres) ; les vrais angles et les extrémités restent exacts (raccord avec les carrefours).
+function bmTraceRoad(ctx, pts) {
+  const n = pts.length >> 1;
+  ctx.moveTo(pts[0], pts[1]);
+  for (let i = 1; i < n - 1; i++) {
+    const ax = pts[2 * i] - pts[2 * i - 2], az = pts[2 * i + 1] - pts[2 * i - 1];
+    const bx = pts[2 * i + 2] - pts[2 * i], bz = pts[2 * i + 3] - pts[2 * i + 1];
+    const la = Math.hypot(ax, az), lb = Math.hypot(bx, bz);
+    const cos = la && lb ? (ax * bx + az * bz) / (la * lb) : 1;
+    if (cos < 0.766 || la > 40 || lb > 40) { ctx.lineTo(pts[2 * i], pts[2 * i + 1]); continue; }
+    ctx.lineTo((pts[2 * i - 2] + pts[2 * i]) / 2, (pts[2 * i - 1] + pts[2 * i + 1]) / 2);
+    ctx.quadraticCurveTo(pts[2 * i], pts[2 * i + 1], (pts[2 * i] + pts[2 * i + 2]) / 2, (pts[2 * i + 1] + pts[2 * i + 3]) / 2);
+  }
+  ctx.lineTo(pts[2 * n - 2], pts[2 * n - 1]);
 }
 
 // Dessine une tuile ; renvoie false si des données manquent encore
@@ -229,7 +255,7 @@ function bmRender(world, rs, tx, tz, q, now) {
       const w = width(f);
       if (w / pxw < 2.5) continue;
       ctx.lineWidth = w + 1.6 * pxw;
-      ctx.beginPath(); bmTracePath(ctx, f.pts); ctx.stroke();
+      ctx.beginPath(); bmTraceRoad(ctx, f.pts); ctx.stroke();
     }
   }
   for (const f of polys) {
@@ -242,7 +268,7 @@ function bmRender(world, rs, tx, tz, q, now) {
   for (const f of roads) {
     ctx.strokeStyle = roadColor(f.cls);
     ctx.lineWidth = width(f);
-    ctx.beginPath(); bmTracePath(ctx, f.pts); ctx.stroke();
+    ctx.beginPath(); bmTraceRoad(ctx, f.pts); ctx.stroke();
   }
   // 3. ferries / trains
   ctx.setLineDash([6 * pxw, 5 * pxw]);

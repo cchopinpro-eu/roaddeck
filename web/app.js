@@ -102,6 +102,9 @@ function connect() {
     } else if (m.t === 'voice') {
       VOICE.tts = m.tts || null; // voix RoadDeck changée sur voix.html
       voiceUi();
+    } else if (m.t === 'ingame') {
+      INGAME = m.ingame || null;  // écran GPS en jeu : réglage changé depuis un appareil
+      ingameUi();
     } else if (m.t === 'pcvoice') {
       VOICE.pc = m.pc || null;   // voix sur le PC changée (réglages d'un appareil)
       voiceUi();
@@ -800,9 +803,11 @@ const miniMap = new TraceMap($('miniMap'), { mini: true, scale: 0.07, tiles: $('
 mainMap.updateScaleBar();
 mainMap.setFollow(true);
 mainMap.onLongPress = (w) => startPick(w);
-$('mapIn').onclick = () => mainMap.zoom(1.5);
-$('mapOut').onclick = () => mainMap.zoom(1 / 1.5);
-$('mapFollow').onclick = () => mainMap.setFollow(true);
+// Les boutons de la carte pilotent aussi l'écran GPS de la cabine (ingameView) : zoom par paliers, recentrer =
+// zoom automatique par défaut, boussole = même orientation que cette carte
+$('mapIn').onclick = () => { mainMap.zoom(1.5); ingameView({ zoom: 'in' }); };
+$('mapOut').onclick = () => { mainMap.zoom(1 / 1.5); ingameView({ zoom: 'out' }); };
+$('mapFollow').onclick = () => { mainMap.setFollow(true); ingameView({ reset: true }); };
 // Bouton « couches » : carte générée depuis le jeu -> tuiles idf-map.fr (repli) -> pas de fond (réglage rd.mapsrc)
 const MAPSRC_TITLE = { local: 'Fond de carte : généré depuis le jeu', idf: 'Fond de carte : Île-de-France Map (idf-map.fr)', off: 'Fond de carte : désactivé' };
 function idfUi() {
@@ -822,7 +827,7 @@ function setHeadingUp(on) {
   toggle('mapRot', 'active', mainMap.headingUp);
   setText('mapModeTxt', mainMap.headingUp ? 'Cap en haut' : 'Nord en haut');
 }
-$('mapRot').onclick = () => setHeadingUp(!mainMap.headingUp);
+$('mapRot').onclick = () => { setHeadingUp(!mainMap.headingUp); ingameView({ north: !mainMap.headingUp }); };
 
 let lastFrame = performance.now();
 function frame(now) {
@@ -843,10 +848,13 @@ requestAnimationFrame(frame);
 const ROUTE = { active: false, v: -1, pts: null, cum: null, mans: [], dest: null, length: 0, path: null, n: 0 };
 const { lowerFirst } = RdAnnouncer;
 const ANN = new RdAnnouncer.Announcer((t, urgent) => say(t, urgent), { prefetch: (t) => ttsPrefetch(t) });
-let GD = null;            // dernier état de guidage reçu { v, st, s, rem, remT, off, ni }
+let GD = null;
+let INGAME = null;        // réglages de l'écran GPS en jeu (serveur) : { big, zoom, north }            // dernier état de guidage reçu { v, st, s, rem, remT, off, ni }
 let HTTPS_URL = null;
 
 function onHello(m) {
+  INGAME = m.ingame || null;
+  ingameUi();
   VOICE.tts = m.tts || null;
   VOICE.pc = m.pc || null;
   VOICE.local = !!m.local;
@@ -1532,6 +1540,24 @@ $('autoZoomToggle').onclick = () => {
   toast(on ? 'Zoom automatique activé' : 'Zoom automatique désactivé : votre zoom est conservé');
 };
 autoZoomUi();
+// Écran GPS en jeu (RoadDeck Screen) : « Grande lisibilité », réglage du serveur (data/settings.json), activé par défaut
+// Vue de l'écran GPS en jeu (zoom, orientation) : envoyée au serveur, partagée par tous les appareils (le dernier gagne)
+function ingameView(body) {
+  fetch('api/ingame/view', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .then((r) => r.json()).then((j) => { if (j && j.ok) INGAME = { big: j.big, zoom: j.zoom, north: j.north }; })
+    .catch(() => {});
+}
+function ingameUi() { $('ingameBigToggle').setAttribute('aria-checked', !INGAME || INGAME.big !== false ? 'true' : 'false'); }
+$('ingameBigToggle').onclick = () => {
+  const big = !!(INGAME && INGAME.big === false);
+  fetch('api/ingame', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ big }) })
+    .then((r) => r.json()).then((j) => {
+      if (!j || !j.ok) return;
+      INGAME = { ...INGAME, big: j.big };
+      ingameUi();
+      toast(j.big ? 'Écran GPS en jeu : grande lisibilité' : 'Écran GPS en jeu : affichage détaillé');
+    }).catch(() => toast('Serveur injoignable'));
+};
 $('voiceSel').onchange = (e) => {
   VOICE.sel = e.target.value;
   try { localStorage.setItem('rd.voiceSel', VOICE.sel); } catch {}

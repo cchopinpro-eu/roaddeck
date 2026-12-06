@@ -71,6 +71,21 @@ const trip = (w, from, to) => {
   ok(b.ok && b.maneuvers.length === 2 && /^keep-/.test(b.maneuvers[0].type), `idf : la branche qui quitte la chaussée principale est annoncée (${list(b)})`);
 }
 {
+  // idf, Torcy : grand giratoire fait de tronçons de bretelle (classés autoroute) et de raccords
+  // « fr_exit_road_joint_short », sans prefab de rond-point : annoncé « tournez à gauche » à chaque raccord
+  const r = router('idf');
+  const ring = r.rings.find((q) => Math.hypot(q.x - 14109, q.z - 916) < 20);
+  ok(!!ring && ring.r > 45 && ring.r < 65, `idf Torcy : anneau du giratoire reconnu (${ring ? Math.round(ring.r) + ' m de rayon' : 'absent'})`);
+  const a = trip('idf', { x: 14042, z: 1179 }, { x: 4837.6, z: -4371.1 }).rt;
+  const ma = a.ok && a.maneuvers.filter((m) => Math.hypot(m.x - 14109, m.z - 916) < 90);
+  ok(ma && ma.length === 1 && ma[0].type === 'roundabout' && ma[0].exit === 2, `idf Torcy : entrée sud, sortie nord-ouest = « 2e sortie », une seule annonce (${list(a)})`);
+  // camion déjà sur l'anneau (recalcul) : sortie comptée depuis le camion
+  const b = trip('idf', { x: 14163.3, z: 918.9, hd: 0.0 }, { x: 4837.6, z: -4371.1 }).rt;
+  ok(b.ok && b.maneuvers[0].type === 'roundabout' && b.maneuvers[0].exit === 1, `idf Torcy : départ sur l'anneau, « 1re sortie » (${list(b)})`);
+  // les autres giratoires du même type (Torcy, Marne-la-Vallée) sont reconnus
+  for (const [x, z] of [[16519, 561], [16575, 318], [16944, 372]]) ok(r.rings.some((q) => Math.hypot(q.x - x, q.z - z) < 20), `idf : anneau en (${x}, ${z}) reconnu`);
+}
+{
   // europe : pont de l'autoroute (prefab à 2 nœuds) : l'itinéraire faisait demi-tour par-dessus le terre-plein
   const { r, rt } = trip('europe', { x: 375.0, z: 14758.6, hd: 0.3024 }, { x: 583.7, z: 14704.3 });
   ok(rt.ok && reversals(r, rt) === 0 && !rt.maneuvers.some((m) => m.type === 'uturn' || m.type === 'roundabout'), `europe : pas de demi-tour sur le pont (${list(rt)})`);
@@ -93,9 +108,11 @@ const trip = (w, from, to) => {
     ok(c('B.') === 0, `${w} : demi-tour en pleine voie rapide : ${c('B.')}`);
     ok(c('C.') === 0, `${w} : virage fantôme sur voie rapide : ${c('C.')}`);
     ok(c('D.') <= 5 && c('E.') <= 5, `${w} : « restez à » fantôme : ${c('D.')}, annonce en restant sur l'autoroute : ${c('E.')} (au plus 5)`);
-    const ex = wit('sorties'), rp = wit('ronds-points');
+    const ex = wit('sorties'), rp = wit('ronds-points'), gm = wit('giratoires en morceaux');
     ok(ex.n > 50 && ex.ok >= ex.n * 0.98, `${w} : sorties d'autoroute annoncées : ${ex.ok}/${ex.n}`);
     ok(rp.n > 10 && rp.ok >= rp.n * 0.98, `${w} : vrais ronds-points annoncés : ${rp.ok}/${rp.n}`);
+    // (manqués : mini-giratoires de T invisibles à géométrie en zigzag, anneaux très ovales : non reconnus, exprès)
+    ok(gm.n > 10 && gm.ok >= gm.n * 0.75, `${w} : giratoires en morceaux (anneau de tronçons) annoncés : ${gm.ok}/${gm.n}`);
   }
 }
 

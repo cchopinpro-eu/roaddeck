@@ -300,7 +300,7 @@ function buildGraph(raw, stats) {
   const nodes = raw.nodes; // uid -> [x, z, y, bwd, fwd, rot]
   const items = new Map(); // nœud -> [{ t: 'r'|'p', it, k }]
   const addItem = (uid, o) => { if (!uid) return; let a = items.get(uid); if (!a) items.set(uid, (a = [])); a.push(o); };
-  const roads = raw.roads.map((r) => ({ ...r, cls: roadClass(r) }));
+  const roads = raw.roads.map((r, i) => ({ ...r, cls: roadClass(r), ri: i }));
   for (const r of roads) { addItem(r.s, { t: 'r', it: r, end: 's' }); addItem(r.e, { t: 'r', it: r, end: 'e' }); }
   for (const p of raw.prefabs) p.nodes.forEach((u, k) => addItem(u, { t: 'p', it: p, k }));
 
@@ -400,11 +400,12 @@ function buildGraph(raw, stats) {
     // voies dans le sens de circulation, au début et à la fin de l'arête (comparaison des branches d'une fourche)
     const first = c.seq[0], last = c.seq[c.seq.length - 1];
     const fw = (s) => (s.fwd ? s.r.lr.length : s.r.ll.length), bw = (s) => (s.fwd ? s.r.ll.length : s.r.lr.length);
-    if (c.dirF) edges.push({ from, to, pts: sp.pts, ys: sp.ys, pf: -1, cls: c.cls, oneWay: one, look, lanes: [lanes(fw(first)), lanes(fw(last))] });
+    const ri = c.seq.map((q) => q.r.ri); // routes de la carte (classe d'affichage des tuiles de vue d'ensemble)
+    if (c.dirF) edges.push({ from, to, pts: sp.pts, ys: sp.ys, pf: -1, cls: c.cls, oneWay: one, look, lanes: [lanes(fw(first)), lanes(fw(last))], ri });
     if (c.dirB) {
       const rev = [], ry = [];
       for (let i = sp.pts.length - 2; i >= 0; i -= 2) { rev.push(sp.pts[i], sp.pts[i + 1]); ry.push(sp.ys[i / 2]); }
-      edges.push({ from: to, to: from, pts: rev, ys: ry, pf: -1, cls: c.cls, oneWay: one, look, lanes: [lanes(bw(last)), lanes(bw(first))] });
+      edges.push({ from: to, to: from, pts: rev, ys: ry, pf: -1, cls: c.cls, oneWay: one, look, lanes: [lanes(bw(last)), lanes(bw(first))], ri });
     }
   }
   const kinds = {};
@@ -576,11 +577,72 @@ const LODS = [
 // rapide », passage ou raccord isolé) prend la classe de ce prolongement : une rue garde une seule teinte.
 // Prolongement d'un bout : l'autre route au même nœud, ou à travers un prefab, la route la mieux alignée.
 // Les autoroutes (classe 1) ne sont jamais déclassées.
+// Routes « d'autoroute » isolées (affichage seulement ; le graphe garde la classe des voies) : certains mods de carte
+// posent des gabarits à voies d'autoroute (« traffic_lane.road.motorway.low_density »…) pour les tronçons d'un giratoire
+// et ses accès (Paris Suburbs, Torcy). Dessinés en voie rapide (gris clair) entre des rues locales (gris moyen), la rue
+// changeait de teinte à chaque raccord. Un groupe de routes de classe 1-2 reliées entre elles (par un nœud commun ou par
+// les prefabs qui les raccordent) de moins de ISO_FAST_MAX_M au total n'est pas une autoroute : il prend la classe de
+// la plus importante des routes ordinaires (3 à 5) qui s'y raccordent (aucune : inchangé). Une vraie bretelle touche
+// son autoroute (des kilomètres de classe 1-2 dans le même groupe) : elle ne change pas.
+const ISO_FAST_MAX_M = 1500;
+function isolatedFast(raw, cls, atNode) {
+  const len = (q) => { let L = 0; for (let k = 2; k < q.length; k += 2) L += Math.hypot(q[k] - q[k - 2], q[k + 1] - q[k - 1]); return L; };
+  const parent = raw.roads.map((_, i) => i);
+  const find = (a) => { while (parent[a] !== a) { parent[a] = parent[parent[a]]; a = parent[a]; } return a; };
+  const fast = (i) => cls[i] === 1 || cls[i] === 2;
+  // routes touchant chaque prefab (par l'un de ses nœuds), les prefabs raccordés directement entre eux (raccord +
+  // fourche, sans route entre les deux) comptant pour un seul
+  const pp = raw.prefabs.map((_, i) => i);
+  const pfind = (a) => { while (pp[a] !== a) { pp[a] = pp[pp[a]]; a = pp[a]; } return a; };
+  const pfAt = new Map();
+  raw.prefabs.forEach((p, i) => { for (const u of p.nodes) { if (atNode.has(u)) continue; if (pfAt.has(u)) pp[pfind(i)] = pfind(pfAt.get(u)); else pfAt.set(u, i); } });
+  const groups = new Map();
+  raw.prefabs.forEach((p, i) => { const k = pfind(i); if (!groups.has(k)) groups.set(k, new Set()); const s = groups.get(k); for (const u of p.nodes) for (const j of atNode.get(u) || []) s.add(j); });
+  const pfRoads = [...groups.values()].map((s) => [...s]);
+  const unite = (list) => { const f = list.filter(fast); for (let k = 1; k < f.length; k++) parent[find(f[k])] = find(f[0]); };
+  for (const list of atNode.values()) unite(list);
+  for (const list of pfRoads) unite(list);
+  const total = new Map(), near = new Map();
+  raw.roads.forEach((r, i) => { if (fast(i)) total.set(find(i), (total.get(find(i)) || 0) + len(r.pts)); });
+  const touch = (list) => {
+    const f = list.filter(fast);
+    if (!f.length) return;
+    const best = Math.min(...list.filter((j) => cls[j] >= 3 && cls[j] <= 5).map((j) => cls[j]));
+    if (!Number.isFinite(best)) return;
+    for (const i of f) { const k = find(i); if (!(near.get(k) <= best)) near.set(k, best); }
+  };
+  for (const list of atNode.values()) touch(list);
+  for (const list of pfRoads) touch(list);
+  const done = [];
+  raw.roads.forEach((r, i) => {
+    if (!fast(i)) return;
+    const k = find(i);
+    if (total.get(k) < ISO_FAST_MAX_M && near.has(k)) { done.push(i); }
+  });
+  for (const i of done) cls[i] = near.get(find(i));
+  // tronçon court raccordé à rien (posé à côté d'un raccord) : classe de la route dont un bout est le plus proche
+  raw.roads.forEach((r, i) => {
+    if (!fast(i) || (atNode.get(r.s) || []).length > 1 || (atNode.get(r.e) || []).length > 1 || len(r.pts) > 300) return;
+    if (raw.prefabs.some((p) => p.nodes.includes(r.s) || p.nodes.includes(r.e))) return;
+    let best = 0, bd = 20;
+    for (const u of [r.s, r.e]) {
+      const a = raw.nodes[u];
+      if (!a) continue;
+      raw.roads.forEach((q, j) => {
+        if (j === i || cls[j] < 3 || cls[j] > 5) return;
+        for (const v of [q.s, q.e]) { const b = raw.nodes[v]; if (b && Math.hypot(a[0] - b[0], a[1] - b[1]) < bd) { bd = Math.hypot(a[0] - b[0], a[1] - b[1]); best = cls[j]; } }
+      });
+    }
+    if (best) cls[i] = best;
+  });
+}
+
 function displayClasses(raw) {
   const cls = raw.roads.map(roadClass);
   const atNode = new Map(), pfOf = new Map();
   raw.roads.forEach((r, i) => { for (const u of [r.s, r.e]) { if (!atNode.has(u)) atNode.set(u, []); atNode.get(u).push(i); } });
   for (const p of raw.prefabs) for (const u of p.nodes) { if (!pfOf.has(u)) pfOf.set(u, []); pfOf.get(u).push(p); }
+  isolatedFast(raw, cls, atNode);
   // direction en sortant de la route i par son bout u (et direction d'entrée dans la route j depuis son bout v)
   const dirOut = (i, u) => {
     const q = raw.roads[i].pts, n = q.length;
@@ -677,6 +739,9 @@ function buildTiles(raw, g, dir) {
     }
     if (!changed) break;
   }
+  const roadAt = new Set(), pfCount = new Map(), nodeW = new Map();
+  for (const r of raw.roads) { roadAt.add(r.s); roadAt.add(r.e); for (const u of [r.s, r.e]) nodeW.set(u, Math.max(nodeW.get(u) || 0, roadWidth(r))); }
+  for (const p of raw.prefabs) for (const u of new Set(p.nodes)) pfCount.set(u, (pfCount.get(u) || 0) + 1);
   for (const p of raw.prefabs) {
     const cs = p.nodes.map((u) => nodeCls.get(u)).filter((c) => c);
     const road = cs.filter((c) => c <= 5);
@@ -685,8 +750,34 @@ function buildTiles(raw, g, dir) {
     // classe de chaque polygone de chaussée : celle des routes dont le nœud touche le polygone, sinon la moins
     // importante des routes du prefab (intérieur d'un rond-point en bout de bretelle : couleur de la route locale)
     const nodes = p.nodes.map((u) => [raw.nodes[u], nodeCls.get(u)]).filter(([n, c]) => n && c);
+    // branche « morte » : nœud du prefab où rien n'est raccordé (ni route ni autre prefab ; raccord de giratoire dont la
+    // troisième branche n'est pas utilisée). Sa chaussée dessinait un moignon carré qui dépasse de la route.
+    const dead = p.nodes.filter((u) => raw.nodes[u] && !roadAt.has(u) && (pfCount.get(u) || 0) < 2).map((u) => raw.nodes[u]);
+    const live = p.nodes.filter((u) => raw.nodes[u] && (roadAt.has(u) || (pfCount.get(u) || 0) >= 2)).map((u) => raw.nodes[u]);
+    const touches = (list, pts) => list.some((n) => distToRing(n[0], n[1], pts) < 2.5 || inPoly(n[0], n[1], pts));
+    // ... et s'il ne reste que deux branches raccordées (raccord de giratoire, de bretelle), le prefab n'est plus qu'un
+    // bout de route : sa chaussée est dessinée comme la route (axe entre les deux nœuds, largeur et classe de la route
+    // raccordée), sans le coin rentrant laissé par le morceau retiré
+    const liveIdx = p.nodes.map((u, k) => (raw.nodes[u] && (roadAt.has(u) || (pfCount.get(u) || 0) >= 2) ? k : -1)).filter((k) => k >= 0);
+    const asRoad = dead.length && liveIdx.length === 2 && (p.nav || []).some((nv) => liveIdx.includes(nv.a) && liveIdx.includes(nv.b) && nv.a !== nv.b && nv.pts && nv.pts.length >= 4);
+    if (asRoad) {
+      const [ka, kb] = liveIdx, ua = p.nodes[ka], ub = p.nodes[kb];
+      const nv = p.nav.find((v) => ((v.a === ka && v.b === kb) || (v.a === kb && v.b === ka)) && v.pts && v.pts.length >= 4);
+      const A = raw.nodes[nv.a === ka ? ua : ub], B = raw.nodes[nv.a === ka ? ub : ua], q = nv.pts, n = q.length / 2;
+      // courbe de voie recalée sur l'axe : décalage du début vers le nœud de départ, de la fin vers le nœud d'arrivée
+      const d0 = [A[0] - q[0], A[1] - q[1]], d1 = [B[0] - q[2 * n - 2], B[1] - q[2 * n - 1]];
+      const pts = [];
+      for (let k = 0; k < n; k++) { const t = n > 1 ? k / (n - 1) : 0; pts.push(q[2 * k] + d0[0] + (d1[0] - d0[0]) * t, q[2 * k + 1] + d0[1] + (d1[1] - d0[1]) * t); }
+      const c = Math.min(nodeCls.get(ua) || 9, nodeCls.get(ub) || 9);
+      const rc = c <= 6 ? c : minor || 4;
+      const w = Math.max(nodeW.get(ua) || 0, nodeW.get(ub) || 0) || 4.5;
+      const f = feat(1, rc, w, 20 - rc, simplify(pts, LODS[0].tol));
+      add(0, f);
+      if (rc <= 5) add(1, f);
+    }
     for (const q of p.polys) {
       const pts = q.slice(2);
+      if (q[0] === 0 && (asRoad || (dead.length && live.length && touches(dead, pts) && !touches(live, pts)))) continue;
       let rc = 0;
       if (q[0] === 0) {
         // d'abord les nœuds posés sur le contour ; un nœud seulement « dessous » (autoroute sous le tablier d'un pont)
@@ -711,22 +802,23 @@ function buildTiles(raw, g, dir) {
   }
   // vue d'ensemble : arêtes du graphe des grandes routes, chaînées, + traversées de carrefours entre elles
   const seen = new Set();
+  const edgeCls = (e) => (e.ri && e.ri.length ? Math.min(...e.ri.map((i) => viewCls[i])) : e.cls);
   for (const e of g.edges) {
-    if (e.pf >= 0 || e.ferry || e.cls > 3) continue;
+    if (e.pf >= 0 || e.ferry || edgeCls(e) > 3) continue;
     const k = Math.min(e.from, e.to) + ':' + Math.max(e.from, e.to);
     if (seen.has(k)) continue;
     seen.add(k);
     const pts = simplify(e.pts, LODS[2].tol);
-    add(2, feat(1, e.cls, 0, 20 - e.cls, pts));
+    add(2, feat(1, edgeCls(e), 0, 20 - edgeCls(e), pts));
   }
   const major = new Set();
-  for (const e of g.edges) if (e.pf < 0 && !e.ferry && e.cls <= 3) { major.add(e.from); major.add(e.to); }
+  for (const e of g.edges) if (e.pf < 0 && !e.ferry && edgeCls(e) <= 3) { major.add(e.from); major.add(e.to); }
   // traversées de carrefours entre grandes routes : dans la classe (et la largeur) de la route principale du
   // prefab, sinon un raccord de bretelle ou un pont d'autoroute coupe l'autoroute d'un trait plus sombre
   const majorW = new Map(); // position d'un nœud -> [classe, largeur] de la route la plus importante qui y aboutit
   const pkey = (x, z) => `${Math.round(x * 10)},${Math.round(z * 10)}`;
-  for (const r of raw.roads) {
-    const c = roadClass(r);
+  for (const [ri, r] of raw.roads.entries()) {
+    const c = viewCls[ri];
     for (const u of [r.s, r.e]) {
       const n = raw.nodes[u];
       if (!n) continue;

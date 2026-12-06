@@ -17,7 +17,7 @@ const { Guidance } = require('./guidance');
 const tls = require('./tls');
 const { Tts } = require('./tts');
 const { PcVoice } = require('./pcvoice');
-const { InGame } = require('./ingame'); // écran GPS dans le jeu (mod-screen/)
+const { InGame, stepZoom } = require('./ingame'); // écran GPS dans le jeu (mod-screen/)
 const { MapGen } = require('./mapgen');
 const mapsources = require('./mapsources');
 
@@ -217,7 +217,8 @@ function navResume() {
 
 // Voix RoadDeck (Piper, local) : la voix choisie sur la page voix.html est enregistrée dans
 // data/settings.json et vaut pour tous les appareils ; phrases courantes pré-générées au démarrage.
-const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
+// (ROADDECK_SETTINGS_FILE : autre fichier, pour les serveurs de test)
+const SETTINGS_FILE = process.env.ROADDECK_SETTINGS_FILE || path.join(DATA_DIR, 'settings.json');
 let settings = {};
 try { settings = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')) || {}; } catch {}
 function saveSettings() {
@@ -336,7 +337,10 @@ async function loadRouter() {
 loadCities();
 loadRouter();
 
-const ingame = new InGame({ mapdata, guidance, state: () => { const p = currentPacket(); return p ? normalize(p, mode) : null; } });
+// écran GPS en jeu : « Grande lisibilité » réglable dans l'appli (data/settings.json, activée par défaut) ;
+// vue pilotée par les boutons de la carte de l'appli : zoom (m/px fixe, null = automatique), nord en haut
+const ingameHello = () => ({ big: settings.ingameBig !== false, zoom: settings.ingameZoom > 0 ? settings.ingameZoom : null, north: settings.ingameNorth === true });
+const ingame = new InGame({ mapdata, guidance, state: () => { const p = currentPacket(); return p ? normalize(p, mode) : null; }, prefs: ingameHello });
 
 // Destinations de mission mémorisées : « ville|société » -> { x, z, city, company, saved }
 let missions = {};
@@ -628,6 +632,40 @@ async function handle(req, res) {
       }
       return sendJson(res, 200, { ...pcVoice.info(), ...pcVoiceHello(), allowed: PCVOICE_ALLOWED });
     }
+    if (pathname === '/api/ingame') {
+      // Écran GPS en jeu (RoadDeck Screen) : GET état ; POST {big} (« Grande lisibilité »)
+      if (req.method === 'POST') {
+        let body;
+        try { body = await readJson(req); } catch { return sendJson(res, 400, { ok: false, error: 'JSON invalide' }); }
+        if (typeof body.big === 'boolean' && body.big !== ingameHello().big) {
+          settings.ingameBig = body.big;
+          try { saveSettings(); } catch (e) { console.log('[ECRAN JEU] enregistrement impossible :', e.message); }
+          console.log(`[ECRAN JEU] grande lisibilité ${body.big ? 'activée' : 'désactivée'}`);
+          broadcast(JSON.stringify({ t: 'ingame', ingame: ingameHello() }));
+        }
+        return sendJson(res, 200, { ok: true, ...ingameHello() });
+      }
+      return sendJson(res, 200, { ...ingameHello(), lisibleIni: ingame.lisible, active: ingame.big });
+    }
+    if (pathname === '/api/ingame/view' && req.method === 'POST') {
+      // Vue de l'écran GPS en jeu, depuis les boutons de la carte de l'appli (le dernier appareil qui agit gagne) :
+      // {zoom: 'in'|'out'} palier suivant, {reset: true} échelle automatique (recentrer), {north: bool} orientation
+      let body;
+      try { body = await readJson(req); } catch { return sendJson(res, 400, { ok: false, error: 'JSON invalide' }); }
+      if (!body || typeof body !== 'object') return sendJson(res, 400, { ok: false, error: 'JSON invalide' });
+      const before = JSON.stringify(ingameHello());
+      if (body.zoom === 'in' || body.zoom === 'out') settings.ingameZoom = stepZoom(settings.ingameZoom > 0 ? settings.ingameZoom : ingame.mpp, body.zoom === 'in' ? -1 : 1);
+      else if (body.zoom != null) return sendJson(res, 400, { ok: false, error: 'zoom : in ou out' });
+      if (body.reset === true) delete settings.ingameZoom;
+      if (typeof body.north === 'boolean') settings.ingameNorth = body.north;
+      if (JSON.stringify(ingameHello()) !== before) {
+        try { saveSettings(); } catch (e) { console.log('[ECRAN JEU] enregistrement impossible :', e.message); }
+        const h = ingameHello();
+        console.log(`[ECRAN JEU] vue : ${h.zoom ? `zoom ${h.zoom} m/px` : 'zoom automatique'}, ${h.north ? 'nord' : 'cap'} en haut`);
+        broadcast(JSON.stringify({ t: 'ingame', ingame: h }));
+      }
+      return sendJson(res, 200, { ok: true, ...ingameHello() });
+    }
     if (pathname === '/api/voices') {
       // Voix Piper installées + voix active ; POST {voice} : change la voix RoadDeck (tous les appareils)
       if (!tts.available) return sendJson(res, 503, { ok: false, error: 'Voix RoadDeck (Piper) non installée' });
@@ -792,7 +830,7 @@ wss.on('connection', (ws, req) => {
   ws.isAlive = true;
   ws.on('pong', () => { ws.isAlive = true; });
   ws.on('message', () => {}); // rien à recevoir pour l'instant
-  ws.send(JSON.stringify({ t: 'hello', app: 'RoadDeck', mode, url: mainUrl(), https: httpsUrl(), tts: ttsHello(), pc: pcVoiceHello(), local: isLocalAddress(req && req.socket && req.socket.remoteAddress) }));
+  ws.send(JSON.stringify({ t: 'hello', app: 'RoadDeck', mode, url: mainUrl(), https: httpsUrl(), tts: ttsHello(), pc: pcVoiceHello(), ingame: ingameHello(), local: isLocalAddress(req && req.socket && req.socket.remoteAddress) }));
   ws.send(JSON.stringify({ t: 'trace', reset: true, pts: trace.pts }));
   ws.send(JSON.stringify(guidance.routeMessage()));
   const p = currentPacket();

@@ -84,9 +84,10 @@ const LEFT = /left/, RIGHT = /right/;
   const signOk = (m) => (/keep/.test(m.type) ? true : LEFT.test(m.type) ? m.angle < 0 : RIGHT.test(m.type) ? m.angle > 0 : true);
   const allMans = [...a.maneuvers, ...L.maneuvers];
   ok(allMans.every(signOk), `signe des angles cohérent avec gauche/droite (${allMans.length} manœuvres)`);
-  // Vincennes : vers l'ouest puis on tourne vers le nord = à droite (vérifié sur les tuiles)
+  // Vincennes : vers l'ouest puis on prend vers le nord à un giratoire fait de routes à sens unique (anneau de 37 m
+  // de rayon, sans prefab de rond-point) : 1re sortie, à droite
   const first = a.maneuvers[0];
-  ok(first && first.type === 'right' && Math.abs(first.s - 2143) < 60, `1re manœuvre du trajet Vincennes : ${first && first.text} à ${first && Math.round(first.s)} m (attendu : à droite vers 2,1 km)`);
+  ok(first && first.type === 'roundabout' && first.exit === 1 && Math.abs(first.s - 2143) < 60, `1re manœuvre du trajet Vincennes : ${first && first.text} à ${first && Math.round(first.s)} m (attendu : rond-point, 1re sortie vers 2,1 km)`);
   ok(a.maneuvers[a.maneuvers.length - 1].type === 'arrive', 'dernière manœuvre = arrivée');
   // rond-point (prefab fr_r1_x_r1_sw_round_narrow) : arrivée par le nord, sortie ouest = 1re sortie
   const rb = r.route({ x: -1319, z: 2400, hd: 0 }, { x: -1319, z: 2700 });

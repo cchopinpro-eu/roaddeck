@@ -50,6 +50,54 @@ Aperçus produits par `build.ps1`, sans le jeu, avec le moteur de rendu de la DL
 
 Les éléments que le jeu dessine sur son écran GPS (panneau de limitation, heure…) restent par-dessus.
 
+### Grande lisibilité (par défaut)
+
+L'écran de cabine est petit et vu de loin : environ 300 px de large sur un écran 1080p en vue cabine. Le mode « Grande lisibilité » est donc actif par défaut :
+
+- bandeau de manœuvre sur une seule carte, environ deux fois plus grand : pictogramme de 118 px (72 avant), distance jusqu'à 84 px (46), consigne jusqu'à 40 px (23), avec la direction si elle tient ;
+- pas de bandes « Direction » ni « puis » ;
+- une seule ligne d'informations sous le camion : distance restante · heure d'arrivée (heure du jeu, ou durée si le jeu ne la donne pas) ; rien sans guidage ;
+- carte rapprochée (× 1,6 sur voie rapide, × 1,8 ailleurs), sans jamais sortir la prochaine manœuvre de la vue ; camion un peu plus haut (61,5 % de la texture) ;
+- routes, itinéraire, camion et repères environ 1,4 fois plus épais ;
+- tout reste dans la zone sûre.
+
+Pour revenir à l'affichage détaillé, l'un ou l'autre suffit :
+
+- `lisible=0` dans `roaddeck_screen.ini` (la DLL envoie `&lisible=` ; une DLL plus ancienne ne l'envoie pas, et le mode reste actif) ;
+- dans l'appli : Destination et réglages > Carte > « Écran GPS en jeu : grande lisibilité » (`data/settings.json`, `POST /api/ingame {big}`).
+
+Aperçus : `node server/test/ingame-scenes.js <dossier> --lisible 0|1`.
+
+### Zoom et orientation depuis l'appli
+
+Les boutons de la carte de l'appli (vue Navigation) pilotent aussi l'écran de cabine, en même temps que la tablette (`POST /api/ingame/view`, gardé dans `data/settings.json`, le dernier appareil qui agit gagne) :
+
+- **zoom + / zoom −** : échelle fixe par paliers (0,35 · 0,5 · 0,7 · 1 · 1,4 · 2 · 2,8 · 4 m/px, de ≈ 180 m à ≈ 2 km de large dans la zone sûre), le premier appui part de l'échelle automatique du moment ; ni la vitesse ni l'approche d'une manœuvre ne la changent ensuite ;
+- **boussole** : nord en haut (camion au milieu de la zone libre, flèche tournée selon le cap) ou cap en haut, comme la carte de l'appli ;
+- **recentrer** : retour à l'échelle automatique (comportement par défaut) ;
+- **calques** et **itinéraire** : sans effet sur l'écran de cabine.
+
+Sans appui sur ces boutons, rien ne change (échelle automatique, cap en haut). Aperçus : `--zoom <m/px>` et `--nord` de `ingame-scenes.js`.
+
+### Un écran physiquement plus grand ?
+
+La taille de l'écran est celle du modèle 3D de chaque intérieur. `/ui/gps.sii` n'est qu'une fenêtre de 256 × 256 qui montre le centre de `bare_map`, et aucun réglage du jeu ne l'agrandit. Le seul levier du jeu est le champ de vision (FOV) de la caméra intérieure, qui grossit tout.
+
+La voie diffusable serait un accessoire « tablette RoadDeck » fait maison :
+
+- un quad avec cadre, comme l'écran de la W124 dans `mod-hud/tools/gen_models.py` (`gps_pieces`) ;
+- son matériau pointe directement vers `screen.tobj`, donc la texture entière à pleine résolution, sans UI (à vérifier en jeu) ;
+- il est proposé à l'atelier dans un slot d'intérieur existant, par de **nouveaux** fichiers `def/vehicle/truck/<camion>/accessory/<slot>/…` ; aucun `data.sii` de camion n'est écrasé, au contraire du HUD qui passe par `defaults[]`.
+
+Le coût est surtout le placement camion par camion :
+
+- locators relevés dans le `.pmg` de chaque intérieur ;
+- essais en jeu pour ne masquer ni la route ni les instruments ;
+- environ 1 jour pour le premier camion, puis 1 à 2 h par intérieur, soit 3 à 5 jours pour la gamme SCS ;
+- à refaire pour chaque nouveau camion.
+
+Un écran deux fois plus grand en largeur, soit 4 fois la surface (≈ 30 × 19 cm), masquerait une bonne part du pare-brise.
+
 Rendu dans la DLL : Direct2D anticrénelé (`D2D1_ANTIALIAS_MODE_PER_PRIMITIVE`), texte DirectWrite en niveaux de gris (le ClearType ne convient pas à une texture affichée en perspective). Police : **Inter**, la police de l'appli (`web/fonts`, SIL OFL 1.1), figée en trois graisses par `tools/make_fonts.py` et intégrée à la DLL (chargée en mémoire par DirectWrite, Windows 10 1703 et +). À défaut : Segoe UI Variable, puis Segoe UI.
 
 ## Manifest du mod
@@ -115,7 +163,7 @@ Tests hors jeu :
    [RoadDeck Screen] peripherique D3D11 de RoadDeck cree sur <votre carte graphique>
    [RoadDeck Screen] texture partagee 1024x1012 BGRA avec mips prete
    [RoadDeck Screen] ecran GPS RoadDeck branche (texture signature 1)
-   [RoadDeck Screen] police : Inter, zoom 100 %
+   [RoadDeck Screen] police : Inter, zoom 100 %, grande lisibilite oui
    [RoadDeck Screen] serveur RoadDeck joint : … commandes de dessin
    ```
    Ce qu'il faut repérer :
