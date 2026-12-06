@@ -1,6 +1,6 @@
 ﻿# RoadDeck : construction du paquet de release Windows (Windows PowerShell 5.1+). Ne publie rien, n'installe rien.
 #
-#   powershell -ExecutionPolicy Bypass -File tools\release.ps1 [-Version 1.0.0] [-Sortie dist-release]
+#   powershell -ExecutionPolicy Bypass -File tools\release.ps1 [-Version 1.1.0] [-Sortie dist-release]
 #              [-NodeExe C:\...\node.exe] [-SansCompilation]
 #
 # Résultat : <Sortie>\RoadDeck-<version>-win64.zip (+ .sha256), construit à partir du COMMIT COURANT (git archive :

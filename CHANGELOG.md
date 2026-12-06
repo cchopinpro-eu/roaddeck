@@ -1,0 +1,31 @@
+# Journal des versions
+
+Les paquets de chaque version sont sur la page des
+[versions](https://github.com/cchopinpro-eu/roaddeck/releases) (empreinte SHA-256 publiée à côté).
+
+## 1.1.0 (6 décembre 2026)
+
+### Nouveautés
+
+- **Ronds-points en plusieurs tronçons** : un giratoire découpé en plusieurs morceaux de route dans la carte du jeu
+  est désormais reconnu comme un seul rond-point ; le guidage annonce « Au rond-point, prenez la Ne sortie » avec le
+  bon numéro de sortie.
+- **Boutons de l'appli sur l'écran de cabine** : zoom, boussole et recentrer agissent aussi sur l'écran GPS du
+  camion (mod RoadDeck Screen), pas seulement sur le téléphone ou la tablette.
+- **Mode « Grande lisibilité » par défaut** sur l'écran GPS de la cabine : bandeau de manœuvre et textes deux fois
+  plus grands, carte rapprochée. Réglable dans l'appli.
+
+### Améliorations
+
+- **Carte plus propre** : une couleur par classe de route, raccords continus entre les tronçons, tuiles versionnées
+  (le navigateur recharge les tuiles quand la carte change, sans vider le cache à la main).
+- Site : `robots.txt` et `sitemap.xml` pour le référencement.
+
+### Corrections
+
+- Lanceurs corrigés : `run.cmd` est appelé par un chemin explicite (`.un.cmd`), le serveur démarre même quand
+  un autre `run.cmd` est trouvé ailleurs dans le PATH.
+
+## 1.0.0
+
+Première version publique.

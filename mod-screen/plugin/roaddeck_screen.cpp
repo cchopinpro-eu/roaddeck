@@ -62,7 +62,7 @@
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "shell32.lib")
 
-#define RDS_VERSION "1.0.0"
+#define RDS_VERSION "1.1.0"
 
 namespace {
 

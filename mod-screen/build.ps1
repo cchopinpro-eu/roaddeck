@@ -1,6 +1,6 @@
 ﻿# RoadDeck Screen - construction complète (Windows PowerShell 5.1+). N'installe RIEN dans le jeu.
 #
-#   powershell -ExecutionPolicy Bypass -File build.ps1 [-Version 1.0.0] [-TestUrl http://127.0.0.1:8080/ingame/scene.txt] [-SansTests]
+#   powershell -ExecutionPolicy Bypass -File build.ps1 [-Version 1.1.0] [-TestUrl http://127.0.0.1:8080/ingame/scene.txt] [-SansTests]
 #
 # Étapes :
 #  1. plugin\build.bat : roaddeck_screen.dll + hooktest.exe (Visual Studio, même outillage que plugin\build.bat) ;
@@ -10,7 +10,7 @@
 #     conduite libre : ..\server\test\ingame-scenes.js) avec leur temps de dessin, aperçus dans build\preview ;
 #  4. paquet joueur build\RoadDeck_Screen_<version>.zip (mod + plugin + installeur + LISEZMOI).
 param(
-    [string]$Version = "1.0.0",
+    [string]$Version = "1.1.0",
     [string]$TestUrl = "http://127.0.0.1:8080/ingame/scene.txt",
     [switch]$SansTests
 )

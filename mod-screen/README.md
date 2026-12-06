@@ -141,7 +141,7 @@ Tests hors jeu :
 1. **Serveur.** Redémarrez le serveur RoadDeck (`stop.bat`, puis `start.bat`) : la route `/ingame/` est nouvelle.
    - Contrôle : `http://127.0.0.1:8080/ingame/scene.txt` commence par `RDS1 1024 1012`.
    - `http://127.0.0.1:8080/ingame/info` montre le nombre de requêtes.
-2. **Installation.** Jeu fermé, décompressez `build/RoadDeck_Screen_1.0.0.zip` et lancez `Installer.bat`. Il copie :
+2. **Installation.** Jeu fermé, décompressez `build/RoadDeck_Screen_1.1.0.zip` et lancez `Installer.bat`. Il copie :
    - la DLL dans `C:\Games\Euro Truck Simulator 2\bin\win_x64\plugins` ;
    - le `.scs` dans `Documents\Euro Truck Simulator 2\mod`.
    - Vous pouvez aussi copier ces deux fichiers à la main.
@@ -158,7 +158,7 @@ Tests hors jeu :
    ```
    [zipfs] RoadDeck_Screen.scs: Created, … entries
    loading 'roaddeck_screen' '…/bin/win_x64/plugins/roaddeck_screen.dll'
-   [RoadDeck Screen] version 1.0.0 (eut2) : serveur http://127.0.0.1:8080/ingame/scene.txt, 10 images/s, ecran 1024x1012
+   [RoadDeck Screen] version 1.1.0 (eut2) : serveur http://127.0.0.1:8080/ingame/scene.txt, 10 images/s, ecran 1024x1012
    [RoadDeck Screen] hook D3D11 pose ; en attente de l'ecran GPS (mod RoadDeck Screen actif ?)
    [RoadDeck Screen] peripherique D3D11 de RoadDeck cree sur <votre carte graphique>
    [RoadDeck Screen] texture partagee 1024x1012 BGRA avec mips prete
