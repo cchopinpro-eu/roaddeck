@@ -19,7 +19,11 @@ const { Tts } = require('./tts');
 const { PcVoice } = require('./pcvoice');
 const { InGame, stepZoom } = require('./ingame'); // écran GPS dans le jeu (mod-screen/)
 const { MapGen } = require('./mapgen');
+const { Vtc, buildPlaces, soundFiles: vtcSoundFiles } = require('./vtc'); // RoadDeck VTC (docs/vtc.md)
+const vtcscreen = require('./vtcscreen');
 const mapsources = require('./mapsources');
+const connect = require('./connect'); // téléphones : page /connect, roaddeck.local (mDNS), lien /go (docs/connexion.md)
+const modules = require('./modules'); // packs activables : modules.isOn(id), /api/modules, statut Discord (server/modules.js)
 
 const HTTP_PORT = +process.env.ROADDECK_PORT || 8080;
 // HTTPS (contexte sécurisé : Wake Lock, PWA). 0 = désactivé.
@@ -185,7 +189,7 @@ function navForget() {
 function navPersist(why) {
   if (why === 'route') {
     const d = guidance.dest;
-    if (!d || d.source === 'demo') { navSaved = false; return; }
+    if (!d || d.source === 'demo' || d.source === 'vtc' || d.source === 'livreur' || d.source === 'autoecole') { navSaved = false; return; }
     navRestore = null; // un nouveau guidage remplace la reprise en attente
     try {
       fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -237,11 +241,15 @@ if (tts.available) setTimeout(() => tts.warm(), 1500);
 const PCVOICE_ALLOWED = process.env.ROADDECK_PCVOICE != null ? process.env.ROADDECK_PCVOICE === '1' : HTTP_PORT === 8080;
 pcVoice = new PcVoice({
   tts,
-  cacheDir: path.join(__dirname, 'cache', 'tts-pc'),
+  cacheDir: path.join(__dirname, 'cache', HTTP_PORT === 8080 ? 'tts-pc' : `tts-pc-${HTTP_PORT}`), // instance de test : son propre dossier (vidé au démarrage)
   isLive: () => mode === 'live',
   enabled: () => PCVOICE_ALLOWED && settings.pcVoice !== false,
   volume: () => (Number.isFinite(+settings.pcVoiceVol) ? +settings.pcVoiceVol : 90),
   log: (t) => console.log(t),
+  // ROADDECK_PCVOICE_DRY=1 : lecture « à blanc » (rien sur les haut-parleurs), chaque son ou phrase est tracé avec sa
+  // durée ; ROADDECK_PCVOICE_TRACE=1 : trace aussi en lecture réelle (tools/vtc-sim.js vérifie l'ordre)
+  player: process.env.ROADDECK_PCVOICE_DRY === '1' ? { available: true, play: async () => {}, stop() {}, close() {} } : undefined,
+  trace: process.env.ROADDECK_PCVOICE_DRY === '1' || process.env.ROADDECK_PCVOICE_TRACE === '1' ? (text, ms) => console.log(`[VOIX PC] lecture ${Date.now()} ${ms} ms : ${text}`) : null,
 });
 const pcVoiceHello = () => ({ on: settings.pcVoice !== false, available: PCVOICE_ALLOWED && pcVoice.available, volume: pcVoice.info().volume });
 // Adresses de ce PC : une page ouverte sur le PC même (localhost ou son IP) ne parle pas quand la voix PC est active
@@ -339,9 +347,9 @@ loadRouter();
 
 // écran GPS en jeu : « Grande lisibilité » réglable dans l'appli (data/settings.json, activée par défaut) ;
 // vue pilotée par les boutons de la carte de l'appli : zoom (m/px fixe, null = automatique), nord en haut ;
-// hud : HUD vitesse projeté sur le pare-brise (HUD d'accessoire compatible, facultatif) affiché (défaut) ou masqué par roaddeck_screen.dll
+// hud : HUD vitesse projeté sur le pare-brise (mod RoadDeck HUD) affiché (défaut) ou masqué par roaddeck_screen.dll
 const ingameHello = () => ({ big: settings.ingameBig !== false, zoom: settings.ingameZoom > 0 ? settings.ingameZoom : null, north: settings.ingameNorth === true, hud: settings.ingameHud !== false });
-const ingame = new InGame({ mapdata, guidance, state: () => { const p = currentPacket(); return p ? normalize(p, mode) : null; }, prefs: ingameHello });
+const ingame = new InGame({ mapdata, guidance, state: () => { const p = currentPacket(); return p ? normalize(p, mode) : null; }, prefs: ingameHello, vtc: () => (vtc && modules.isOn('vtc') ? vtc.view() : null) });
 
 // Destinations de mission mémorisées : « ville|société » -> { x, z, city, company, saved }
 let missions = {};
@@ -363,7 +371,7 @@ let depots = [];
 const allDepots = mapdata.depots();
 if (allDepots.length) console.log(`[GPS] ${allDepots.length} dépôts de sociétés connus (carte générée)`);
 try {
-  depots = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'idf-depots.json'), 'utf8')).depots || [];
+  depots = require('./placenames').fixDepots(JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'idf-depots.json'), 'utf8')).depots || []);
   console.log(`[GPS] ${depots.length} dépôts de sociétés connus (mod Île-de-France Map)`);
 } catch {}
 const worldDepots = () => {
@@ -388,6 +396,86 @@ function missionDest(city, company, from) {
   return { x: cands[0].x, z: cands[0].z, via: 'carte du mod', count: cands.length };
 }
 
+// ------------------------------------------------------------------ RoadDeck VTC (server/vtc.js, docs/vtc.md)
+// Courses de clients : lieux réels de la carte (dépôts, centres des villes) et adresses au hasard. Gains et historique
+// dans data/vtc.json (instance de test : vtc-<port>.json, ou ROADDECK_VTC_FILE). Voix et sons sur le PC (pcvoice).
+const VTC_FILE = process.env.ROADDECK_VTC_FILE || path.join(DATA_DIR, HTTP_PORT === 8080 ? 'vtc.json' : `vtc-${HTTP_PORT}.json`);
+const vtcSounds = vtcSoundFiles(path.join(__dirname, 'cache', 'vtc'));
+let vtcPlaces = { world: null, list: [] };
+function vtcPlacesNow() {
+  if (!router.ready) return [];
+  if (vtcPlaces.world !== graphWorld) {
+    const w = graphWorld === 'idfmap' ? 'idf' : graphWorld;
+    const deps = allDepots.length ? allDepots.filter((d) => d.world === w) : depots;
+    const list = buildPlaces({ depots: deps, cities: GRAPH_SRC === 'local' ? mapdata.cities(graphWorld) : [], router });
+    vtcPlaces = { world: graphWorld, list };
+    console.log(`[VTC] ${list.length} lieux de prise en charge (monde ${graphWorld})`);
+  }
+  return vtcPlaces.list;
+}
+// Voix des clients : voix Piper installées autres que celle du GPS (genre du prénom), timbre et débit variés par
+// profil et par client (WAV relu un peu plus grave ou plus aigu : pcvoice.prepare). Répliques et portière
+// « protégées » : une consigne urgente du GPS attend la fin de la phrase du client au lieu de l'effacer.
+const VTC_VOICES = { f: ['fr_FR-upmc-medium#jessica', 'fr_FR-siwis-low', 'fr_FR-siwis-medium'], m: ['fr_FR-tom-medium', 'fr_FR-upmc-medium#pierre', 'fr_FR-gilles-low'] };
+const VTC_RATE = { senior: 0.93, presse: 1.06, business: 0.98, etudiant: 1.04, soiree: 1.02, famille: 1.0, touriste: 1.01, classique: 1.0 };
+function vtcClientVoice(v) {
+  if (!v) return null;
+  const has = (id) => tts.voices && tts.voices.has(id);
+  let pool = (VTC_VOICES[v.g] || VTC_VOICES.f).filter(has);
+  const others = pool.filter((id) => id !== tts.voice);
+  if (others.length) pool = others;
+  const voice = pool.length ? pool[(v.v >>> 0) % pool.length] : undefined;
+  let rate = (VTC_RATE[v.p] || 1) + (((v.v >>> 0) % 7) - 3) * 0.012;
+  // même voix que le GPS (aucune autre installée) : timbre nettement décalé
+  if (!voice || voice === tts.voice) rate = rate >= 1 ? Math.max(rate, 1.08) : Math.min(rate, 0.92);
+  return { voice, rate: Math.round(rate * 100) / 100, keep: true };
+}
+const vtc = new Vtc({
+  router, guidance, places: vtcPlacesNow, file: VTC_FILE,
+  say: (text, urgent, voice) => pcVoice.announce(text, urgent, voice ? vtcClientVoice(voice) : undefined),
+  prefetch: (text, voice) => { const o = vtcClientVoice(voice); if (pcVoice.active) tts.synth(text, o && o.voice).catch(() => {}); },
+  sound: (name) => pcVoice.sound(vtcSounds[name], name === 'ring', { keep: name === 'door' }),
+  onChange: (v) => { if (modules.isOn('vtc')) broadcast(JSON.stringify(v)); },
+  log: (t) => console.log(t),
+  cfg: process.env.ROADDECK_VTC_FAST === '1' ? { requestDelayS: [3, 6], noShowWaitS: 25, sickQuickS: 20, sickSlowS: 45, sickStopS: 5, jamS: 20, bookingLeadS: [60, 90] } : undefined,
+});
+// Packs (server/modules.js) : réglages partagés, diffusion, statut Discord ; pack VTC coupé -> guidage VTC arrêté
+modules.init({ settings: () => settings, save: saveSettings, broadcast, discord: { state: () => { const p = currentPacket(); return p ? normalize(p, mode) : null; }, vtc: () => (modules.isOn('vtc') ? vtc.view() : null), guidance, router } });
+const gpspro = require('./gpspro').init({ router, guidance, ingame, mapdata, modules, worldDepots, truckPos, broadcast, dataDir: DATA_DIR, httpPort: HTTP_PORT, mapDir: require('./mapdata').MAP_DIR, world: () => graphWorld }); // pack « GPS de pro »
+// Pack « amis » : convoi, position partagée et amis relayés aux appareils (server/friends.js, message WebSocket « friends »)
+const friends = require('./friends').init({ settings: () => settings, save: saveSettings, broadcast, state: () => { const p = currentPacket(); return p ? { live: mode === 'live', world: graphWorld === 'idfmap' ? 'idf' : graphWorld || mapdata.world, s: normalize(p, mode) } : null; } });
+modules.onChange((id, on) => { if (id !== 'vtc') return; if (on) broadcast(JSON.stringify(vtc.view())); else if (guidance.active && guidance.dest && guidance.dest.source === 'vtc') guidance.stop(); });
+// Packs « radars », « carnet », « livreur », « autoecole » (server/extras.js ; docs/radars.md, carnet.md, livreur.md, autoecole.md)
+const extras = require('./extras');
+extras.init({ dataDir: DATA_DIR, port: HTTP_PORT, router, guidance, pcVoice, tts, vtc, places: vtcPlacesNow, roadPointNear: require('./vtc').roadPointNear, broadcast: (o) => broadcast(JSON.stringify(o)), isLocal: isLocalAddress, readJson, sendJson, world: () => (graphWorld === 'idfmap' ? 'idf' : graphWorld || mapdata.world), mode: () => mode, state: () => { const p = currentPacket(); return p ? normalize(p, mode) : null; }, log: (t) => console.log(t) });
+// Pack « classement » : classement VTC en ligne (facultatif ; participation désactivée tant qu'aucun pseudo n'est
+// choisi). Pack coupé : aucun envoi (minuterie arrêtée) et routes /api/leaderboard* en 409. docs/classement.md
+const { Leaderboard } = require('./leaderboard');
+const leaderboard = new Leaderboard({
+  getHistory: () => vtc.data.history,
+  getDays: () => vtc.data.days, // registre journalier du mode carrière
+  file: process.env.ROADDECK_LEADERBOARD_FILE || path.join(DATA_DIR, HTTP_PORT === 8080 ? 'leaderboard.json' : `leaderboard-${HTTP_PORT}.json`),
+  onChange: (st) => { if (modules.isOn('classement')) broadcast(JSON.stringify(st)); },
+  log: (t) => console.log(t),
+});
+if (modules.isOn('classement')) leaderboard.start();
+modules.onChange((id, on) => {
+  if (id !== 'classement') return;
+  if (on) { leaderboard.start(); broadcast(JSON.stringify(leaderboard.status())); } else leaderboard.stop();
+});
+// État du camion pour le VTC (feux de détresse : canal « hz » du plugin ; absent d'un ancien plugin -> arrêt de 5 s)
+function vtcInput(p) {
+  const s = normalize(p, mode);
+  return {
+    mode, paused: s.paused, pos: { x: s.pos.x, y: s.pos.y, z: s.pos.z, hd: s.pos.hd }, speedKmh: s.speedKmh, limitKmh: s.limitKmh,
+    hazard: s.lights.hazard, hazardKnown: Object.prototype.hasOwnProperty.call(p, 'hz'), gameTime: s.gameTime, timeScale: s.timeScale,
+    wear: { cabin: s.wear.cabin, chassis: s.wear.chassis },
+    fuelL: s.fuel.l, fuelLkm: s.fuel.l100 / 100, parkBrake: s.parkBrake,
+    // météo : le plugin ne la transmet pas ; si un jour un champ « rain » (0 à 1) arrive, le VTC s'en sert
+    rain: Number.isFinite(+p.rain) ? +p.rain : null,
+  };
+}
+
 function truckPos() {
   const p = currentPacket();
   return p ? { x: num(p.x), y: num(p.y), z: num(p.z), hd: num(p.hd) } : null;
@@ -397,6 +485,8 @@ function truckPos() {
 const demoNav = { nextAt: 0, n: 0 };
 function demoGuidance(now) {
   if (!router.ready) return;
+  demo.hazardAtEnd = vtc.phase === 'pickup' || vtc.phase === 'ride' || extras.hazardAtEnd();   // course VTC ou tournée : arrêt + feux de détresse au bout
+  if (!guidance.active && (vtc.phase === 'pickup' || vtc.phase === 'ride' || vtc.phase === 'request')) return; // pas de trajet de démo pendant une course
   if (guidance.active) {
     if (guidance.route && demo.pathId !== guidance.route) demo.followPath(guidance.route.pts, guidance.route);
     demoNav.nextAt = 0;
@@ -489,29 +579,6 @@ function httpsUrl() {
   return `https://${l.length ? l[0].address : 'localhost'}:${HTTPS_PORT}/`;
 }
 
-async function connectPage() {
-  const url = httpsUrl() || mainUrl();
-  const svg = await QRCode.toString(url, { type: 'svg', margin: 1, color: { dark: '#0b1220', light: '#ffffff' } });
-  const others = lanAddresses().slice(1).map((a) => `<li><code>${httpsOn ? `https://${a.address}:${HTTPS_PORT}/` : `http://${a.address}:${HTTP_PORT}/`}</code> <small>(${escapeHtml(a.name)})</small></li>`).join('');
-  return `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>RoadDeck · Connexion</title>
-<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0a0f1a;color:#e8eefc;font-family:system-ui,Segoe UI,Roboto,sans-serif}
-.card{background:#121a2b;border:1px solid #22304d;border-radius:28px;padding:32px 40px;text-align:center;max-width:560px}
-h1{margin:0 0 6px;font-size:26px}p{color:#9fb0d0}.qr{background:#fff;border-radius:18px;padding:14px;width:280px;margin:18px auto}
-.url{font-size:22px;font-weight:700;color:#5fe0c1;word-break:break-all}a{color:#ffb84d}ul{text-align:left;color:#9fb0d0}
-.tip{background:#0d1526;border:1px solid #22304d;border-radius:14px;padding:10px 14px;text-align:left;font-size:14px}</style></head>
-<body><div class="card"><h1>RoadDeck</h1><p>Scannez ce code avec le téléphone ou la tablette (même réseau Wi-Fi que le PC).</p>
-<div class="qr">${svg}</div><div class="url">${url}</div>
-${httpsOn ? `<p class="tip"><b>Au premier accès</b>, le navigateur affiche « Votre connexion n’est pas privée » (certificat créé par RoadDeck pour votre réseau local) : touchez <b>Paramètres avancés</b> puis <b>Continuer vers le site</b>. Ensuite, l’écran reste allumé (Wake Lock) et l’appli peut s’installer.</p>
-<p>Sans HTTPS : <code>${mainUrl()}</code></p>` : ''}
-${others ? `<p>Autres adresses possibles :</p><ul>${others}</ul>` : ''}
-<p><a href="/">Ouvrir l’écran de bord ici</a></p></div></body></html>`;
-}
-
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
-
 function readJson(req) {
   return new Promise((resolve, reject) => {
     let size = 0;
@@ -586,16 +653,60 @@ async function handleApi(pathname, req, res) {
   return sendJson(res, 404, { ok: false, error: 'API inconnue' });
 }
 
+// RoadDeck VTC : GET /api/vtc (état) ; POST /api/vtc/online {on}, /accept {id?}, /decline {id?}, /cancel, /guide,
+// /request (demande immédiate : depuis le PC seulement). Contrat : docs/vtc.md (la DLL de l'écran de cabine appelle
+// /accept et /decline sur raccourci clavier).
+async function handleVtc(pathname, req, res) {
+  if (req.method !== 'POST') {
+    if (pathname === '/api/vtc') return sendJson(res, 200, vtc.view());
+    // carte de chaleur de la demande (page VTC) ; historique complet ; sons (même WAV que sur le PC)
+    if (pathname === '/api/vtc/heat') { const p = currentPacket(); return sendJson(res, 200, vtc.heat(p ? vtcInput(p) : vtc.lastIn)); }
+    if (pathname === '/api/vtc/history') return sendJson(res, 200, { history: vtc.data.history });
+    const m = /^\/api\/vtc\/sound\/(ring|door|done)\.wav$/.exec(pathname);
+    if (m && vtcSounds[m[1]]) {
+      const data = await fs.promises.readFile(vtcSounds[m[1]]);
+      res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': data.length, 'Cache-Control': 'no-cache' });
+      return res.end(data);
+    }
+    return sendJson(res, 405, { ok: false, error: 'POST attendu' });
+  }
+  let body;
+  try { body = await readJson(req); } catch { return sendJson(res, 400, { ok: false, error: 'JSON invalide' }); }
+  if (!body || typeof body !== 'object') body = {};
+  const now = Date.now();
+  const p = currentPacket();
+  if (p) vtc.lastIn = vtcInput(p);
+  let r;
+  switch (pathname) {
+    case '/api/vtc/online': r = vtc.setOnline(body.on !== false, now); break;
+    case '/api/vtc/accept': r = vtc.accept(body.id, now); break;
+    case '/api/vtc/decline': r = vtc.decline(body.id, now); break;
+    case '/api/vtc/cancel': r = vtc.cancel(now); break;
+    case '/api/vtc/guide': r = vtc.guide(); break;
+    case '/api/vtc/pause': r = vtc.setBreak(body.on !== false, now); break;
+    case '/api/vtc/settings': r = vtc.setSettings(body, now); break;
+    case '/api/vtc/booking/cancel': r = vtc.cancelBooking(body.id, now); break;
+    case '/api/vtc/request':
+      // demande de test : { kind?, profile?, category?, incident? } (simulateur, bouton de test)
+      if (!isLocalAddress(req.socket.remoteAddress)) return sendJson(res, 403, { ok: false, error: 'demande de test possible seulement depuis le PC où tourne RoadDeck' });
+      r = vtc.forceRequest(p ? vtcInput(p) : null, now, { kind: body.kind, profile: body.profile, category: body.category, incident: body.incident, noshowArrive: body.noshowArrive });
+      break;
+    default: return sendJson(res, 404, { ok: false, error: 'API VTC inconnue' });
+  }
+  return sendJson(res, r.ok ? 200 : 409, { ...r, vtc: vtc.view(now) });
+}
+
 async function handle(req, res) {
   try {
 
     const u = new URL(req.url, 'http://localhost');
     let pathname = decodeURIComponent(u.pathname);
 
-    if (pathname === '/connect' || pathname === '/connect/') {
-      res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-store' });
-      return res.end(await connectPage());
-    }
+    if (connect.handle(pathname, req, res)) return; // /connect, /api/connect (server/connect.js)
+    if (modules.handle(pathname, req, res)) return; // /api/modules (server/modules.js)
+    if (gpspro.handle(pathname, req, res)) return; // /api/gpspro (server/gpspro.js)
+    if (friends.handle(pathname, req, res)) return; // /api/friends (server/friends.js)
+    if (extras.owns(pathname)) { await extras.handle(pathname, req, res, u); return; } // /api/radars, /api/carnet, /api/livreur, /api/autoecole (server/extras.js)
     if (pathname === '/api/state') {
       const p = currentPacket();
       res.writeHead(200, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-store' });
@@ -612,6 +723,7 @@ async function handle(req, res) {
         tts: tts.info(),
         pcVoice: { ...pcVoice.info(), allowed: PCVOICE_ALLOWED },
         map: mapdata.available ? { ...mapdata.info(), graphSource: GRAPH_SRC, graphWorld } : null,
+        vtc: { on: vtc.online, phase: vtc.phase, file: path.basename(VTC_FILE), rides: vtc.data.totals.rides, earnings: vtc.data.totals.earnings, hazardKnown: vtc.hazardKnown },
         gps: { ready: router.ready, error: routerError || undefined, graph: router.stats, graphSource: GRAPH_SRC, graphWorld, active: guidance.active, dest: guidance.dest, status: guidance.status, recalcs: guidance.recalcs, missionsSaved: Object.keys(missions).length },
       }));
     }
@@ -703,6 +815,23 @@ async function handle(req, res) {
       } catch (e) {
         return sendJson(res, 500, { ok: false, error: String(e.message || e) });
       }
+    }
+    if (pathname === '/api/leaderboard' || pathname.startsWith('/api/leaderboard/')) {
+      if (!modules.isOn('classement')) return sendJson(res, 409, { ok: false, error: 'pack Classement en ligne désactivé' });
+      return leaderboard.httpHandler(pathname, req, res).catch((e) => sendJson(res, 500, { ok: false, error: String(e.message || e) }));
+    }
+    if ((pathname === '/api/vtc' || pathname.startsWith('/api/vtc/')) && req.method === 'POST' && !modules.isOn('vtc')) return sendJson(res, 409, { ok: false, error: 'pack VTC désactivé' });
+    if (pathname === '/api/vtc' || pathname.startsWith('/api/vtc/')) return handleVtc(pathname, req, res);
+    if (pathname === '/ingame/phone.txt') {
+      // Téléphone RoadDeck VTC (portrait) : appli chauffeur dessinée en RDS1 (server/vtcscreen.js, docs/vtc.md)
+      const w = Math.max(64, Math.min(2048, Math.round(+u.searchParams.get('w') || 512)));
+      const h = Math.max(64, Math.min(4096, Math.round(+u.searchParams.get('h') || 1008)));
+      const st = currentPacket();
+      const xs = extras.phoneScene(w, h, { gameTime: st ? num(st.gt) : 0, mode }); // tournée de livraison ou auto-école (server/extras-screen.js)
+      if (xs) { res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(xs); }
+      const body = !modules.isOn('vtc') ? modules.phoneOff(w, h, { gameTime: st ? num(st.gt) : 0 }) : vtcscreen.phoneScene(vtc.view(), w, h, { snap: guidance.active ? guidance.snapshot() : null, route: guidance.route, gameTime: st ? num(st.gt) : 0, mode });
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(body);
     }
     if (pathname.startsWith('/api/nav') || pathname === '/api/route') {
       await handleApi(pathname, req, res);
@@ -834,9 +963,11 @@ wss.on('connection', (ws, req) => {
   ws.isAlive = true;
   ws.on('pong', () => { ws.isAlive = true; });
   ws.on('message', () => {}); // rien à recevoir pour l'instant
-  ws.send(JSON.stringify({ t: 'hello', app: 'RoadDeck', mode, url: mainUrl(), https: httpsUrl(), tts: ttsHello(), pc: pcVoiceHello(), ingame: ingameHello(), local: isLocalAddress(req && req.socket && req.socket.remoteAddress) }));
+  ws.send(JSON.stringify({ t: 'hello', app: 'RoadDeck', mode, url: mainUrl(), https: httpsUrl(), tts: ttsHello(), pc: pcVoiceHello(), ingame: ingameHello(), modules: modules.onMap(), local: isLocalAddress(req && req.socket && req.socket.remoteAddress) }));
   ws.send(JSON.stringify({ t: 'trace', reset: true, pts: trace.pts }));
   ws.send(JSON.stringify(guidance.routeMessage()));
+  if (modules.isOn('vtc')) ws.send(JSON.stringify(vtc.view()));
+  extras.hello(ws); // packs radars, carnet, livreur, auto-école
   const p = currentPacket();
   if (p) ws.send(JSON.stringify(normalize(p, mode)));
 });
@@ -860,7 +991,7 @@ function missionInfo(p) {
   if (key !== mission.key) { mission.key = key; mission.autoDone = false; }
   const known = missionDest(city, company, truckPos());
   // nouvelle mission : guidage automatique (remplace un guidage précédent de mission ou de démo)
-  const replaceable = !guidance.active || (guidance.dest && guidance.dest.source !== 'user' && guidance.dest.key !== key);
+  const replaceable = !guidance.active || (guidance.dest && guidance.dest.source !== 'user' && guidance.dest.source !== 'vtc' && guidance.dest.source !== 'livreur' && guidance.dest.source !== 'autoecole' && guidance.dest.key !== key);
   if (known && !mission.autoDone && router.ready && replaceable) {
     mission.autoDone = true;
     const r = guidance.start({ x: known.x, z: known.z, name: [company, city].filter(Boolean).join(', '), source: 'mission', key }, truckPos());
@@ -892,6 +1023,8 @@ setInterval(() => {
   const gd = guidance.update(truckPos(), now);
   const mi = missionInfo(p);
   pcVoice.tick(gd, Math.abs(num(p.spd)) * 3.6);
+  if (modules.isOn('vtc')) try { vtc.tick(vtcInput(p), now); } catch (e) { console.error('[VTC] erreur :', e); }
+  try { extras.tick(normalize(p, mode), p, gd, now); } catch (e) { console.error('[PACKS] erreur :', e); }
   if (!wss.clients.size) { trace.pending = []; return; }
   const msg = normalize(p, mode);
   if (gd) msg.gd = gd;
@@ -937,5 +1070,6 @@ if (httpsServer) {
   httpsServer.on('error', (e) => { httpsOn = false; listenError(HTTPS_PORT, 'HTTPS')(e); });
   httpsServer.listen(HTTPS_PORT, '0.0.0.0', () => { httpsOn = true; });
 }
+connect.init({ httpPort: HTTP_PORT, httpsPort: HTTPS_PORT, httpsOn: () => httpsOn, lanAddresses, dataDir: DATA_DIR, version: require('./package.json').version });
 
 process.on('uncaughtException', (e) => console.error('[RoadDeck] erreur inattendue :', e));

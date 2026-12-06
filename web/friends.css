@@ -1,0 +1,33 @@
+/* RoadDeck — pack « amis » : bouton et panneau « Convoi » (web/friends.js). Rendu plat : ni ombre, ni halo, ni flou. */
+.map-ctrl .rdf-btn { position: relative; }
+.map-ctrl .rdf-btn svg { width: 24px; height: 24px; }
+.map-ctrl .rdf-btn.rdf-in { color: #3ddc97; }
+.map-ctrl .rdf-btn.active { color: var(--accent); }
+.rdf-badge { position: absolute; top: -5px; right: -5px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px;
+  background: #3ddc97; color: #062016; font-size: 12px; font-weight: 800; line-height: 20px; text-align: center; border: 2px solid var(--bg); }
+
+.rdf-sheet { z-index: 6; background: #111317; }
+.rdf-input { min-width: 0; height: 44px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--hair-2); background: var(--s3);
+  color: var(--text); font: inherit; font-weight: 600; outline: none; -webkit-user-select: text; user-select: text; }
+.rdf-input:focus { border-color: var(--accent); }
+.rdf-input::placeholder { color: var(--text-3); font-weight: 500; }
+.group .row.rdf-pseudo, .group .row.rdf-join { gap: 8px; padding: 10px; min-height: 0; }
+.rdf-code-in { text-transform: uppercase; letter-spacing: .12em; font-variant-numeric: tabular-nums; }
+.rdf-or { padding: 8px 0 0 4px; }
+
+.rdf-card { display: flex; align-items: center; gap: 12px; padding: 14px 14px 14px 18px; border-radius: 16px; background: var(--s2); border: 1px solid #3ddc9755; }
+.rdf-code { font-size: 32px; font-weight: 800; letter-spacing: .1em; font-variant-numeric: tabular-nums; color: var(--text); margin-top: 2px; }
+.rdf-status { display: flex; align-items: center; gap: 8px; padding: 0 4px; color: var(--text-2); font-size: 13.5px; line-height: 1.35; }
+.rdf-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--text-3); }
+.rdf-dot.s-ok { background: var(--ok); }
+.rdf-dot.s-waiting { background: var(--warn); }
+.rdf-dot.s-offline, .rdf-dot.s-error { background: var(--danger); }
+
+.rdf-members .row.rdf-member { width: 100%; text-align: left; color: inherit; font: inherit; background: transparent; border: 0; min-height: 56px; }
+.rdf-members .row + .row { border-top: 1px solid var(--hair); }
+.rdf-members button.rdf-member:active { background: var(--s3); }
+.rdf-members small { color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rdf-swatch { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid #0b0d10; outline: 1px solid var(--hair-2); }
+.rdf-self .rdf-swatch { background: #fff; outline-color: #ff7a00; }
+.rdf-go { flex: none; color: var(--accent); font-size: 13px; font-weight: 700; }
+.rdf-empty small { white-space: normal; line-height: 1.4; }

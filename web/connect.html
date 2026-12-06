@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0b0d">
+  <meta name="color-scheme" content="dark">
+  <title>RoadDeck · Connecter un téléphone</title>
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="fonts/fonts.css">
+  <link rel="stylesheet" href="connect.css">
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <a class="brand" href="/"><img src="icons/icon.svg" alt="" width="40" height="40"><span>Road<b>Deck</b></span></a>
+    <a class="open-here" id="openHere" href="/">Ouvrir l’écran de bord</a>
+  </header>
+
+  <!-- Sur le PC : QR code + adresse -->
+  <section class="hero" id="heroPc">
+    <div class="qr-card">
+      <div class="qr" id="qr" aria-label="QR code de connexion"></div>
+      <p class="qr-cap">Scannez avec l’appareil photo du téléphone</p>
+    </div>
+    <div class="addr">
+      <h1>Connecter un téléphone ou une tablette</h1>
+      <p class="lead">Le téléphone doit être sur le <b>même Wi-Fi</b> que ce PC. Scannez le code, ou tapez l’adresse dans son navigateur :</p>
+      <div class="addr-main">
+        <code id="addrMain">…</code>
+        <button class="btn ghost" id="copyMain" type="button">Copier</button>
+      </div>
+      <ul class="addr-alt" id="addrAlt"></ul>
+    </div>
+  </section>
+
+  <!-- Sur le téléphone : déjà connecté -->
+  <section class="hero hero-ok hidden" id="heroPhone">
+    <div class="ok-mark" aria-hidden="true"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21"/><path d="M14 24.5l7 7 13-14"/></svg></div>
+    <div>
+      <h1>Ce téléphone est connecté à RoadDeck</h1>
+      <p class="lead">Ajoutez l’écran de bord à l’écran d’accueil pour le retrouver en un geste (étape 3 ci-dessous).</p>
+      <a class="btn" href="/">Ouvrir l’écran de bord</a>
+    </div>
+  </section>
+
+  <h2 class="steps-title">En 3 étapes</h2>
+  <ol class="steps">
+    <li class="step">
+      <svg class="ill" viewBox="0 0 160 100" aria-hidden="true">
+        <rect x="14" y="22" width="70" height="46" rx="5"/><path d="M38 80h22M49 68v12"/>
+        <rect x="106" y="34" width="34" height="56" rx="6"/><path d="M118 84h10"/>
+        <path class="acc" d="M74 14a34 34 0 0 1 44 0M81 22a22 22 0 0 1 30 0M88 30a10 10 0 0 1 16 0"/><circle class="acc-fill" cx="96" cy="36" r="2.6"/>
+      </svg>
+      <div><b><span class="n">1</span>Même Wi-Fi</b>
+      <p>Le téléphone et le PC sur la même box. Pas de données mobiles, pas de VPN, pas de Wi-Fi « invité ».</p></div>
+    </li>
+    <li class="step">
+      <svg class="ill" viewBox="0 0 160 100" aria-hidden="true">
+        <rect x="50" y="6" width="60" height="88" rx="9"/><path d="M73 86h14"/>
+        <path class="acc" d="M60 26v-8h8M100 26v-8h-8M60 64v8h8M100 64v8h-8"/>
+        <rect class="fill" x="66" y="30" width="10" height="10"/><rect class="fill" x="84" y="30" width="10" height="10"/><rect class="fill" x="66" y="50" width="10" height="10"/><rect class="fill" x="86" y="52" width="4" height="4"/><rect class="fill" x="80" y="44" width="4" height="4"/><rect class="fill" x="90" y="58" width="4" height="4"/>
+      </svg>
+      <div><b><span class="n">2</span>Scannez le QR code</b>
+      <p>Ouvrez l’appareil photo du téléphone, visez le code, touchez le lien qui apparaît. Sans QR : tapez l’adresse affichée.</p></div>
+    </li>
+    <li class="step">
+      <svg class="ill" viewBox="0 0 160 100" aria-hidden="true">
+        <rect x="50" y="6" width="60" height="88" rx="9"/><path d="M73 86h14"/>
+        <rect x="60" y="20" width="14" height="14" rx="4"/><rect x="86" y="20" width="14" height="14" rx="4"/><rect x="60" y="44" width="14" height="14" rx="4"/>
+        <rect class="acc-fill" x="86" y="44" width="14" height="14" rx="4"/><path class="ink" d="M90.5 48l4 3-4 3z"/>
+        <path class="acc" d="M124 40v18M115 49h18"/>
+      </svg>
+      <div><b><span class="n">3</span>Ajoutez à l’écran d’accueil</b>
+      <p class="os os-android"><b>Android (Chrome)</b> : menu <kbd>⋮</kbd> puis « Ajouter à l’écran d’accueil ».</p>
+      <p class="os os-ios"><b>iPhone, iPad (Safari)</b> : bouton Partager <kbd>⇧</kbd> puis « Sur l’écran d’accueil ».</p></div>
+    </li>
+  </ol>
+
+  <details class="more" id="httpsBox">
+    <summary>L’écran du téléphone s’éteint ? Passez en HTTPS</summary>
+    <div class="more-body">
+      <p>En HTTP, RoadDeck garde l’écran allumé avec une vidéo muette : ça marche sur iPhone et la plupart des navigateurs, mais pas toujours avec Chrome sur Android. La version HTTPS utilise le vrai « Wake Lock » et permet d’installer RoadDeck comme une appli :</p>
+      <p><a class="btn ghost" id="httpsLink" href="#">Ouvrir en HTTPS</a></p>
+      <p>Au premier accès, le navigateur affiche « Votre connexion n’est pas privée » : c’est normal, le certificat a été créé par RoadDeck pour votre réseau. Touchez <b>Paramètres avancés</b> puis <b>Continuer vers le site</b> (Safari : <b>Afficher les détails</b> puis <b>visiter ce site web</b>).</p>
+    </div>
+  </details>
+
+  <details class="more">
+    <summary>Ça ne marche pas ?</summary>
+    <div class="more-body">
+      <ul>
+        <li><b>La page ne charge pas</b> : vérifiez que RoadDeck tourne sur le PC (icône RoadDeck près de l’horloge) et que le téléphone est sur le même Wi-Fi (pas en 4G/5G, VPN coupé).</li>
+        <li><b>Pare-feu Windows</b> : au premier lancement, Windows demande d’autoriser RoadDeck (Node.js) : cochez « Réseaux privés ». Sinon, relancez <code>Installer.bat</code> et acceptez la règle du pare-feu, ou menu de l’icône RoadDeck, « Autoriser les téléphones (pare-feu) ».</li>
+        <li><b>Wi-Fi « invité » ou isolement des appareils</b> : certaines box empêchent les appareils de se voir. Utilisez le Wi-Fi principal.</li>
+        <li><b>roaddeck.local ne répond pas</b> : ce nom marche sur iPhone, iPad, Mac, Windows et Android 12 ou plus récent, si la box laisse passer le multicast. Sinon, utilisez le QR code ou l’adresse directe.</li>
+      </ul>
+      <p id="otherTitle" class="hidden">Autres adresses de ce PC (une seule marche, selon le réseau du téléphone) :</p>
+      <ul class="other" id="other"></ul>
+    </div>
+  </details>
+
+  <footer class="foot" id="foot">RoadDeck</footer>
+</div>
+<script src="connect.js"></script>
+</body>
+</html>

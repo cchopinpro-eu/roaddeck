@@ -1,10 +1,21 @@
 'use strict';
-// RoadDeck - fond de carte généré depuis les fichiers du jeu (serveur : /map/..., format : server/data/map/README-format.md).
+// RoadDeck - fond de carte généré depuis les fichiers du jeu (serveur : /map/..., format : docs/format-carte.md).
 //
-// Données vectorielles par cellules (3 niveaux de détail), rendues dans des tuiles canvas hors écran de 256 px
-// (à la résolution de l'écran) mises en cache : à chaque image, on ne fait que poser des images (drawImage), ce
-// qui reste fluide sur tablette même en « cap en haut » (rotation). Pas de clignotement : tant que les tuiles du
-// nouveau niveau ne sont pas prêtes, celles du niveau précédent restent dessinées dessous.
+// Carte v2 : tuiles vectorielles RDT2 (map/<monde>/vt/, 3 niveaux de détail), style et dessin partagés avec l'écran
+// GPS de la cabine (web/mapstyle.js : thèmes jour / nuit selon l'heure du jeu, chaussées à leur vraie largeur,
+// carrefours à leur forme exacte). Repli sur les tuiles RDT1 (map/<monde>/tiles/) d'une carte générée avant la v2.
+//
+// Rendu : les données sont dessinées dans des tuiles canvas hors écran de 256 px (à la résolution de l'écran), mises
+// en cache ; à chaque image on ne fait que poser des images (drawImage), fluide même en « cap en haut ». Sans défaut
+// visuel :
+//   - chaque tuile est opaque et déborde de 2 px sur ses voisines (contenu identique dans la bande commune) : aucun
+//     joint visible, même tournée ou à une échelle fractionnaire ;
+//   - paliers d'échelle d'une demi-octave (√2) avec hystérésis ; le nouveau palier n'apparaît qu'une fois toutes ses
+//     tuiles prêtes, en fondu enchaîné sur l'ancien (pas de « saut » de largeur, pas de damier pendant le chargement) ;
+//     même fondu au passage jour / nuit ;
+//   - étiquettes (villes, quartiers, numéros de route, lieux utiles) dessinées droites à chaque image en coordonnées
+//     écran, placement sans collision qui garde en priorité celles déjà affichées (pas de clignotement), apparition
+//     en fondu.
 // Coordonnées monde du jeu (x, z) ; nord = -z = haut.
 
 const BASEMAP = {
@@ -12,35 +23,54 @@ const BASEMAP = {
   available: false,      // données présentes sur le serveur
   world: null,           // monde actif (europe / idf), donné par le serveur
   worlds: [],
-  index: new Map(),      // monde -> [Set(clés de cellules) par niveau]
+  index: new Map(),      // monde -> { dir: 'vt'|'tiles', lods: [Set(clés de cellules)] }
   cells: [2048, 8192, 32768],
-  cities: new Map(),     // monde -> liste
+  cities: new Map(),     // monde -> [{ name, x, z, k: 'city'|'quarter', prio }]
+  shields: new Map(),    // monde -> numéros de route [{ cc, ref, s, x, z }]
+  pois: new Map(),       // monde -> lieux utiles [{ id, k, n, x, z, c, co }] (poi.json, recherche de destination)
   gen: 0,                // change quand le monde change (invalide les caches)
   cellsReady: 0,         // nombre de cellules chargées (l'itinéraire lissé est recalculé quand il change)
+  themePref: 'auto',     // 'auto' (heure du jeu), 'nuit', 'jour' (localStorage rd.mapTheme)
+  theme: null,           // thème courant (RdMapStyle.THEMES)
 };
 try {
   const v = localStorage.getItem('rd.mapsrc');
   if (v === 'local' || v === 'idf' || v === 'off') BASEMAP.src = v;
   else if (localStorage.getItem('rd.idfmap') === '0') BASEMAP.src = 'off'; // ancien réglage « carte désactivée »
+  const t = localStorage.getItem('rd.mapTheme');
+  if (t === 'nuit' || t === 'jour') BASEMAP.themePref = t;
 } catch {}
 
 const BM_TILE = 256;                 // côté d'une tuile en pixels CSS
-const BM_MAX_TILES = 72;             // tuiles canvas gardées en mémoire
+const BM_BLEED = 2;                  // débord de chaque tuile sur ses voisines (px CSS)
+const BM_MAX_TILES = 110;            // tuiles canvas gardées en mémoire
 const BM_MAX_CELLS = 600;            // cellules vectorielles gardées en mémoire
 const BM_FETCHES = 6;                // téléchargements simultanés
+const BM_FADE = 220;                 // fondu enchaîné entre paliers / thèmes (ms)
+const BM_FONT = '"Inter RD", system-ui, sans-serif';
 
-// Style « Cockpit » : fond graphite neutre (#0f1114), routes en 3 gris seulement (voies rapides, routes, petites
-// voies ; RdRouteGeom.level), écarts doux et sans blanc ; une route garde sa teinte d'un bout à l'autre (raccords,
-// ponts, carrefours et bretelles dans la teinte de leur route). Zones et bâtiments à peine plus clairs que le fond.
-// L'itinéraire orange et le camion restent ce qui ressort le plus.
-const BM_AREA = ['#14171a', '#131518', '#111316', '#111814'];        // zones : route, clair, foncé, vert
-const BM_PREFAB = ['#5c6370', '#141619', '#121417', '#111814'];      // surfaces des prefabs (0 : chaussée inconnue)
-const BM_LEVEL = { 1: '#848fa1', 2: '#5c6370', 3: '#464b54' };      // voies rapides, routes, petites voies
-const BM_ROAD = { 1: BM_LEVEL[1], 2: BM_LEVEL[1], 3: BM_LEVEL[2], 4: BM_LEVEL[2], 5: BM_LEVEL[3], 6: BM_LEVEL[3] };
-const BM_CASE = '#08090b';
-const BM_MINPX = { 1: 3.6, 2: 3.2, 3: 2.6, 4: 2.2, 5: 1.5, 6: 1.1 };
-// teinte d'une classe de route (aussi pour la chaussée de l'itinéraire, app.js)
-function bmRoadColor(cls) { return BM_ROAD[cls] || BM_LEVEL[2]; }
+// Teintes des chaussées par « niveau » (RdRouteGeom.level : voies rapides, routes, petites voies), utilisées par
+// app.js pour la chaussée posée sous l'itinéraire : mises à jour avec le thème
+const BM_LEVEL = { 1: '#86abe8', 2: '#d3dae5', 3: '#98a2b3' };
+function bmTheme() {
+  const gt = typeof S !== 'undefined' && S ? +S.gameTime : NaN;
+  const th = RdMapStyle.pickTheme(BASEMAP.themePref, gt);
+  if (th !== BASEMAP.theme) {
+    BASEMAP.theme = th;
+    Object.assign(BM_LEVEL, th.routeBed);
+    const el = document.documentElement;
+    if (el) el.dataset.mapTheme = th.id;
+  }
+  return th;
+}
+// teinte d'une classe de route (compatibilité)
+function bmRoadColor(cls) { return bmTheme().road[cls] || bmTheme().road[4]; }
+// réglage du thème : 'auto', 'nuit' ou 'jour'
+function bmSetTheme(pref) {
+  BASEMAP.themePref = pref === 'nuit' || pref === 'jour' ? pref : 'auto';
+  try { localStorage.setItem('rd.mapTheme', BASEMAP.themePref); } catch {}
+  bmTheme();
+}
 
 async function bmJson(url) {
   const r = await fetch(url, { cache: 'no-cache' });
@@ -60,18 +90,35 @@ async function bmPollWorld() {
     // resservait les anciennes) et tout ce qui est en mémoire est oublié
     const ver = j.version || '';
     if (ver !== BASEMAP.version) {
-      if (BASEMAP.version !== undefined) { bmCells.clear(); bmTiles.clear(); BASEMAP.index.clear(); BASEMAP.gen++; }
+      if (BASEMAP.version !== undefined) {
+        bmCells.clear(); bmTiles.clear(); BASEMAP.index.clear(); BASEMAP.cities.clear(); BASEMAP.shields.clear(); BASEMAP.pois.clear();
+        BASEMAP.gen++;
+      }
       BASEMAP.version = ver;
     }
+    const q = ver ? '?v=' + encodeURIComponent(ver) : '';
     if (w && !BASEMAP.index.has(w)) {
-      const idx = await bmJson(`map/${w}/tiles/index.json`);
+      // carte v2 (vt/), sinon ancienne carte (tiles/)
+      let dir = 'vt', idx = await bmJson(`map/${w}/vt/index.json${q}`).catch(() => null);
+      if (!idx || !idx.lods) { dir = 'tiles'; idx = await bmJson(`map/${w}/tiles/index.json${q}`); }
       BASEMAP.cells = idx.lods.map((l) => l.cell);
-      BASEMAP.index.set(w, idx.lods.map((l) => new Set(l.tiles)));
+      BASEMAP.index.set(w, { dir, lods: idx.lods.map((l) => new Set(l.tiles)) });
       BASEMAP.gen++;
     }
     if (w && !BASEMAP.cities.has(w)) {
-      const c = await bmJson(`map/${w}/cities.json`).catch(() => ({ cities: [] }));
-      BASEMAP.cities.set(w, (c.cities || []).map((v) => ({ name: v.name, x: v.x, z: v.z, size: Math.hypot(v.w || 0, v.h || 0) })).sort((a, b) => b.size - a.size));
+      const lb = await bmJson(`map/${w}/labels.json${q}`).catch(() => null);
+      if (lb && lb.places) {
+        BASEMAP.cities.set(w, lb.places.map((p, i) => ({ id: 'c' + i, name: p.n, x: p.x, z: p.z, k: p.k || 'city', size: p.size || 0 })));
+        BASEMAP.shields.set(w, (lb.shields || []).map((sh, i) => ({ ...sh, id: 's' + i })));
+      } else {
+        const c = await bmJson(`map/${w}/cities.json${q}`).catch(() => ({ cities: [] }));
+        BASEMAP.cities.set(w, (c.cities || []).map((v, i) => ({ id: 'c' + i, name: v.name, x: v.x, z: v.z, k: 'city', size: Math.hypot(v.w || 0, v.h || 0) })));
+        BASEMAP.shields.set(w, []);
+      }
+    }
+    if (w && !BASEMAP.pois.has(w)) {
+      const p = await bmJson(`map/${w}/poi.json${q}`).catch(() => null);
+      BASEMAP.pois.set(w, (p && p.pois) || []);
     }
   } catch {
     if (!BASEMAP.worlds.length) BASEMAP.available = false;
@@ -80,28 +127,14 @@ async function bmPollWorld() {
 bmPollWorld();
 setInterval(bmPollWorld, 8000);
 
+// Lieux utiles du monde actif (stations, parkings, péages, garages, entreprises...), pour la recherche de
+// destination : [{ id, k (sorte : RdMapStyle.POI / poi.json kinds), n (nom), x, z, c (ville), co (entreprise) }]
+function bmPois(world = BASEMAP.world) { return BASEMAP.pois.get(world) || []; }
+
 // ---------------------------------------------------------------- cellules vectorielles
-const bmCells = new Map();   // clé -> { state: 'loading'|'ready'|'none', feats, used }
+const bmCells = new Map();   // clé -> { state: 'loading'|'ready', feats, used }
 let bmInflight = 0;
 const bmQueue = [];
-
-function bmParse(buf) {
-  const dv = new DataView(buf);
-  if (buf.byteLength < 8 || String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3)) !== 'RDT1') return [];
-  const n = dv.getUint32(4, true);
-  const feats = new Array(n);
-  let o = 8;
-  for (let i = 0; i < n; i++) {
-    const type = dv.getUint8(o), cls = dv.getUint8(o + 1), b2 = dv.getUint8(o + 2), z = dv.getUint8(o + 3);
-    const np = dv.getUint32(o + 4, true);
-    o += 12;
-    const bb = new Float32Array(buf, o, 4); o += 16;
-    const pts = new Float32Array(buf, o, np * 2); o += np * 8;
-    // octet 2 : largeur × 4 (routes) ; pour une chaussée de prefab, classe de la route qui y arrive (0 : inconnue)
-    feats[i] = type === 2 ? { type, cls, w: 0, rc: b2, z, bb, pts } : { type, cls, w: b2 / 4, z, bb, pts };
-  }
-  return feats;
-}
 
 function bmPump() {
   while (bmInflight < BM_FETCHES && bmQueue.length) {
@@ -111,7 +144,12 @@ function bmPump() {
     bmInflight++;
     fetch(url)
       .then((r) => (r.ok ? r.arrayBuffer() : null))
-      .then((b) => { c.feats = b ? bmParse(b) : []; c.state = 'ready'; BASEMAP.cellsReady++; })
+      .then((b) => {
+        const feats = b ? RdMapStyle.parse(b) : [];
+        // clé de contenu (un élément à cheval sur plusieurs cellules y est répété)
+        for (const f of feats) { const p = f.pts; f.key = `${f.type}|${f.cls}|${p.length}|${p[0]}|${p[1]}|${p[p.length - 1]}|${f.parts.length}`; }
+        c.feats = feats; c.state = 'ready'; BASEMAP.cellsReady++;
+      })
       .catch(() => { bmCells.delete(key); })
       .finally(() => { bmInflight--; bmPump(); });
   }
@@ -121,13 +159,13 @@ function bmPump() {
 function bmCell(world, lod, cx, cz, now) {
   const k = `${cx}_${cz}`;
   const idx = BASEMAP.index.get(world);
-  if (!idx || !idx[lod] || !idx[lod].has(k)) return null;
+  if (!idx || !idx.lods[lod] || !idx.lods[lod].has(k)) return null;
   const key = `${world}/${lod}/${k}`;
   let c = bmCells.get(key);
   if (!c) {
     c = { state: 'loading', feats: null, used: now };
     bmCells.set(key, c);
-    bmQueue.push({ key, url: `map/${world}/tiles/${lod}/${k}.bin${BASEMAP.version ? '?v=' + encodeURIComponent(BASEMAP.version) : ''}` });
+    bmQueue.push({ key, url: `map/${world}/${idx.dir}/${lod}/${k}.bin${BASEMAP.version ? '?v=' + encodeURIComponent(BASEMAP.version) : ''}` });
     bmPump();
     if (bmCells.size > BM_MAX_CELLS) {
       const old = [...bmCells.entries()].filter(([, v]) => v.state === 'ready').sort((a, b) => a[1].used - b[1].used);
@@ -138,238 +176,309 @@ function bmCell(world, lod, cx, cz, now) {
   return c.state === 'ready' ? c : 'wait';
 }
 
-// Routes du niveau détaillé (axes, classe) dans la boîte [x0, z0, x1, z1] du monde actif, pour poser l'itinéraire
-// dans sa route (web/routegeom.js). complete : toutes les cellules utiles sont chargées.
-function bmRoadsIn(x0, z0, x1, z1) {
-  const world = BASEMAP.world, roads = [], got = new Set();
+// Éléments du niveau lod dans la boîte [x0, z0, x1, z1] (dédoublonnés) ; null si des cellules manquent encore
+function bmFeats(world, lod, x0, z0, x1, z1, now, partial) {
+  const cell = BASEMAP.cells[lod];
+  const out = [], got = new Set();
   let complete = true;
-  if (!world || !BASEMAP.index.has(world)) return { roads, complete: false };
-  const cell = BASEMAP.cells[0], now = performance.now();
   for (let cx = Math.floor(x0 / cell); cx <= Math.floor(x1 / cell); cx++) {
     for (let cz = Math.floor(z0 / cell); cz <= Math.floor(z1 / cell); cz++) {
-      const c = bmCell(world, 0, cx, cz, now);
-      if (c === 'wait') { complete = false; continue; }
+      const c = bmCell(world, lod, cx, cz, now);
+      if (c === 'wait') { complete = false; if (!partial) return null; continue; }
       if (!c) continue;
       for (const f of c.feats) {
-        if (f.type !== 1 || f.pts.length < 4 || f.bb[0] > x1 || f.bb[2] < x0 || f.bb[1] > z1 || f.bb[3] < z0) continue;
-        const k = `${f.cls}|${f.pts.length}|${f.pts[0]}|${f.pts[1]}|${f.pts[f.pts.length - 1]}`;
-        if (got.has(k)) continue;
-        got.add(k);
-        roads.push(f);
+        if (f.bb[0] > x1 || f.bb[2] < x0 || f.bb[1] > z1 || f.bb[3] < z0 || got.has(f.key)) continue;
+        got.add(f.key);
+        out.push(f);
       }
     }
   }
-  return { roads, complete };
+  return partial ? { feats: out, complete } : out;
+}
+
+// Routes du niveau détaillé (axes, classe, largeur) dans la boîte [x0, z0, x1, z1] du monde actif, pour poser
+// l'itinéraire dans sa route (web/routegeom.js). complete : toutes les cellules utiles sont chargées.
+function bmRoadsIn(x0, z0, x1, z1) {
+  const world = BASEMAP.world;
+  if (!world || !BASEMAP.index.has(world)) return { roads: [], complete: false };
+  const r = bmFeats(world, 0, x0, z0, x1, z1, performance.now(), true);
+  return { roads: r.feats.filter((f) => f.type === 1 && f.pts.length >= 4), complete: r.complete };
 }
 
 // ---------------------------------------------------------------- tuiles canvas
-const bmTiles = new Map();   // clé -> { cv, rs, x0, z0, size, used, gen }
+const bmTiles = new Map();   // clé -> { cv, x0, z0, size, used, layer }
 
-function bmLod(rs) { return rs >= 0.25 ? 0 : rs >= 0.03 ? 1 : 2; }
+// niveau de détail des données pour un palier d'échelle rs (px/m)
+function bmLod(rs) { return rs >= 0.24 ? 0 : rs >= 0.0125 ? 1 : 2; }   // niveau 1 jusqu'à 1/80 px/m : routes locales visibles en vue éloignée
 
-function bmTracePath(ctx, pts, close) {
-  ctx.moveTo(pts[0], pts[1]);
-  for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
-  if (close) ctx.closePath();
+// Interface de dessin de RdMapStyle.drawMap sur un contexte canvas (déjà en coordonnées monde)
+function bmCanvasDc(ctx) {
+  const trace = (p, close) => {
+    ctx.moveTo(p[0], p[1]);
+    for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i], p[i + 1]);
+    if (close) ctx.closePath();
+  };
+  return {
+    poly(parts, col) {
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      for (const p of parts) if (p.length >= 6) trace(p, true);
+      ctx.fill('evenodd');
+    },
+    line(p, w, col, cap) {
+      ctx.strokeStyle = col; ctx.lineWidth = w; ctx.lineCap = cap || 'round';
+      ctx.beginPath(); trace(p, false); ctx.stroke();
+    },
+    dash(p, w, col, pat) {
+      ctx.setLineDash(pat);
+      ctx.strokeStyle = col; ctx.lineWidth = w; ctx.lineCap = 'butt';
+      ctx.beginPath(); trace(p, false); ctx.stroke();
+      ctx.setLineDash([]);
+    },
+  };
 }
 
-// Axe d'une route, lissé : les routes du jeu sont des courbes échantillonnées tous les 7 à 8 m environ ; en vue
-// rapprochée, les facettes se voyaient (anneau de giratoire en polygone). Chaque sommet peu marqué (moins de 40°) est
-// arrondi par une courbe du second degré entre les milieux de ses deux segments (écart à l'axe de quelques
-// centimètres) ; les vrais angles et les extrémités restent exacts (raccord avec les carrefours).
-function bmTraceRoad(ctx, pts) {
-  const n = pts.length >> 1;
-  ctx.moveTo(pts[0], pts[1]);
-  for (let i = 1; i < n - 1; i++) {
-    const ax = pts[2 * i] - pts[2 * i - 2], az = pts[2 * i + 1] - pts[2 * i - 1];
-    const bx = pts[2 * i + 2] - pts[2 * i], bz = pts[2 * i + 3] - pts[2 * i + 1];
-    const la = Math.hypot(ax, az), lb = Math.hypot(bx, bz);
-    const cos = la && lb ? (ax * bx + az * bz) / (la * lb) : 1;
-    if (cos < 0.766 || la > 40 || lb > 40) { ctx.lineTo(pts[2 * i], pts[2 * i + 1]); continue; }
-    ctx.lineTo((pts[2 * i - 2] + pts[2 * i]) / 2, (pts[2 * i - 1] + pts[2 * i + 1]) / 2);
-    ctx.quadraticCurveTo(pts[2 * i], pts[2 * i + 1], (pts[2 * i] + pts[2 * i + 2]) / 2, (pts[2 * i + 1] + pts[2 * i + 3]) / 2);
-  }
-  ctx.lineTo(pts[2 * n - 2], pts[2 * n - 1]);
-}
-
-// Dessine une tuile ; renvoie false si des données manquent encore
-function bmRender(world, rs, tx, tz, q, now) {
+// Dessine une tuile du calque (palier rs, thème th, densité q) ; renvoie false si des données manquent encore
+function bmRender(world, layer, rs, th, q, tx, tz, now) {
   const size = BM_TILE / rs;                // côté en mètres
-  const x0 = tx * size, z0 = tz * size, x1 = x0 + size, z1 = z0 + size;
-  const lod = bmLod(rs), cell = BASEMAP.cells[lod];
-  // marge : une route qui s'arrête juste à côté de la tuile y déborde de sa demi-largeur (et de son bout arrondi) ;
-  // sans elle, le trait serait coupé net au bord de la tuile
-  const mg = Math.max(40, 12 / rs);
-  const feats = [], got = new Set();
-  for (let cx = Math.floor((x0 - mg) / cell); cx <= Math.floor((x1 + mg) / cell); cx++) {
-    for (let cz = Math.floor((z0 - mg) / cell); cz <= Math.floor((z1 + mg) / cell); cz++) {
-      const c = bmCell(world, lod, cx, cz, now);
-      if (c === 'wait') return false;
-      if (!c) continue;
-      for (const f of c.feats) {
-        if (f.bb[0] > x1 + mg || f.bb[2] < x0 - mg || f.bb[1] > z1 + mg || f.bb[3] < z0 - mg) continue;
-        // élément répété dans plusieurs cellules : une seule fois
-        const k = `${f.type}|${f.cls}|${f.pts.length}|${f.pts[0]}|${f.pts[1]}|${f.pts[f.pts.length - 1]}`;
-        if (got.has(k)) continue;
-        got.add(k);
-        feats.push(f);
-      }
-    }
-  }
-  const px = Math.round(BM_TILE * q);
+  const b = BM_BLEED / rs;                  // débord
+  const x0 = tx * size - b, z0 = tz * size - b, span = size + 2 * b;
+  const lod = bmLod(rs);
+  // marge : une route qui passe juste à côté de la tuile y déborde de sa demi-largeur
+  const mg = Math.max(30, 14 / rs);
+  const feats = bmFeats(world, lod, x0 - mg, z0 - mg, x0 + span + mg, z0 + span + mg, now, false);
+  if (!feats) return false;
+  const px = Math.round((BM_TILE + 2 * BM_BLEED) * q);
   const cv = document.createElement('canvas');
   cv.width = px; cv.height = px;
-  const ctx = cv.getContext('2d');
-  const k = px / size;                      // pixels (canvas) par mètre
+  const ctx = cv.getContext('2d', { alpha: false });
+  ctx.fillStyle = th.bg;
+  ctx.fillRect(0, 0, px, px);
+  const k = px / span;                      // pixels (canvas) par mètre
   ctx.setTransform(k, 0, 0, k, -x0 * k, -z0 * k);
   ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-  feats.sort((a, b) => a.z - b.z);
-  const pxw = q / k;                        // 1 pixel CSS, en mètres
-  // Couleur d'une chaussée de classe cls (routes et chaussées des prefabs : la même, pour que la route continue
-  // dans les carrefours, raccords de bretelle et ponts sans changer de teinte)
-  const roadColor = (cls) => bmRoadColor(cls);
-  const thin = lod === 2 ? 0.6 : rs < 0.07 ? 0.8 : 1;   // traits plus fins en vue d'ensemble
-  const width = (f) => Math.max((BM_MINPX[f.cls] || 1) * thin * pxw, f.w);
-  // 1. zones et surfaces non roulantes des prefabs
-  for (const f of feats) {
-    if (!(f.type === 3 || (f.type === 2 && f.cls !== 0)) || f.pts.length < 6) continue;
-    ctx.fillStyle = (f.type === 3 ? BM_AREA : BM_PREFAB)[f.cls & 3];
-    ctx.beginPath(); bmTracePath(ctx, f.pts, true); ctx.fill();
-  }
-  // 2. chaussées : TOUS les liserés d'abord (routes et contours des carrefours), puis les carrefours dans la couleur
-  //    de leur route, puis les routes (petites d'abord). Les bouts arrondis des liserés ne mordent plus sur les
-  //    carrefours, et un carrefour garde au moins la largeur minimale affichée de sa route (contour épaissi).
-  const polys = feats.filter((f) => f.type === 2 && f.cls === 0 && f.pts.length >= 6).sort((a, b) => (b.rc || 9) - (a.rc || 9));
-  const roads = feats.filter((f) => f.type === 1 && f.pts.length >= 4).sort((a, b) => b.cls - a.cls || a.z - b.z);
-  // (niveau détaillé seulement : en vue intermédiaire, les traversées de carrefour dessinées comme la route suffisent,
-  // et épaissir les grands prefabs ferait des « bulles » sur l'autoroute)
-  const grow = (f) => (lod === 0 && f.rc ? Math.max(0, (BM_MINPX[f.rc] || 1) * thin * pxw - (f.rc <= 2 ? 9 : 6)) : 0);
-  if (lod < 2) {
-    ctx.strokeStyle = BM_CASE;
-    for (const f of polys) {
-      if (lod > 0 && (BM_MINPX[f.rc] || 1) * thin < 2.5) continue;   // comme les routes : pas de liseré sous 2,5 px
-      ctx.lineWidth = grow(f) + 1.6 * pxw;
-      ctx.beginPath(); bmTracePath(ctx, f.pts, true); ctx.stroke();
-    }
-    for (const f of roads) {
-      const w = width(f);
-      if (w / pxw < 2.5) continue;
-      ctx.lineWidth = w + 1.6 * pxw;
-      ctx.beginPath(); bmTraceRoad(ctx, f.pts); ctx.stroke();
-    }
-  }
-  for (const f of polys) {
-    const col = f.rc ? roadColor(f.rc) : BM_PREFAB[0];
-    ctx.fillStyle = col;
-    ctx.beginPath(); bmTracePath(ctx, f.pts, true); ctx.fill();
-    const g = grow(f);
-    if (g > 0) { ctx.strokeStyle = col; ctx.lineWidth = g; ctx.stroke(); }
-  }
-  for (const f of roads) {
-    ctx.strokeStyle = roadColor(f.cls);
-    ctx.lineWidth = width(f);
-    ctx.beginPath(); bmTraceRoad(ctx, f.pts); ctx.stroke();
-  }
-  // 3. ferries / trains
-  ctx.setLineDash([6 * pxw, 5 * pxw]);
-  ctx.lineWidth = 1.5 * pxw;
-  for (const f of feats) {
-    if (f.type !== 4) continue;
-    ctx.strokeStyle = f.cls ? '#6a6f7a' : '#3b78b0';
-    ctx.beginPath(); bmTracePath(ctx, f.pts); ctx.stroke();
-  }
-  ctx.setLineDash([]);
-  const key = `${world}|${rs}|${tx}_${tz}|${q}`;
-  bmTiles.set(key, { cv, rs, x0, z0, size, used: now, world });
-  if (bmTiles.size > BM_MAX_TILES) {
-    const old = [...bmTiles.entries()].sort((a, b) => a[1].used - b[1].used);
-    for (let i = 0; i < old.length && bmTiles.size > BM_MAX_TILES; i++) if (old[i][1].used < now) bmTiles.delete(old[i][0]);
-  }
+  RdMapStyle.drawMap(bmCanvasDc(ctx), feats, { s: rs, th, lod, cw: 1.1 });
+  bmTiles.set(`${layer}|${tx}_${tz}`, { cv, x0, z0, size: span, used: now, layer });
   return true;
 }
 
-// Vue d'une carte (une par TraceMap) : niveau courant et dernier niveau entièrement affiché
+function bmEvict(now) {
+  if (bmTiles.size <= BM_MAX_TILES) return;
+  const old = [...bmTiles.entries()].sort((a, b) => a[1].used - b[1].used);
+  for (let i = 0; i < old.length && bmTiles.size > BM_MAX_TILES; i++) if (old[i][1].used < now) bmTiles.delete(old[i][0]);
+}
+
+// Vue d'une carte (une par TraceMap)
 class BaseMapView {
   constructor(mini) {
     this.mini = mini;
     this.rs = 0;
-    this.fullRs = 0;
+    this.shown = null;       // calque entièrement affiché { key, rs }
+    this.fade = null;        // fondu en cours { from: calque, t0 }
     this.gen = -1;
+    this.lblPrev = new Set();
+    this.lblSeen = new Map(); // id -> instant d'apparition (fondu)
+    this.wcache = new Map();  // largeur des textes
   }
   get active() { return BASEMAP.src === 'local' && BASEMAP.available && !!BASEMAP.world && BASEMAP.index.has(BASEMAP.world); }
+  get theme() { return bmTheme(); }
 
   // ctx : déjà transformé en coordonnées monde ; corners : 4 coins de la vue en coordonnées monde
   draw(ctx, s, corners, dpr) {
     const world = BASEMAP.world;
-    if (this.gen !== BASEMAP.gen) { this.gen = BASEMAP.gen; this.fullRs = 0; }
-    // niveau de tuiles (puissance de 2 de l'échelle), avec hystérésis
-    if (!this.rs || s / this.rs < 0.62 || s / this.rs > 1.65) this.rs = Math.pow(2, Math.round(Math.log2(s)));
+    const th = bmTheme();
+    if (this.gen !== BASEMAP.gen) { this.gen = BASEMAP.gen; this.shown = null; this.fade = null; }
+    // palier d'échelle (demi-octave), avec hystérésis
+    if (!this.rs || s / this.rs < 0.8 || s / this.rs > 1.26) this.rs = Math.pow(2, Math.round(Math.log2(s) * 2) / 2);
     const rs = this.rs;
     const q = Math.min(2, Math.max(1, dpr));
+    const layer = `${world}|${rs}|${th.id}|${q}`;
     const now = performance.now();
     let xa = Infinity, xb = -Infinity, za = Infinity, zb = -Infinity;
     for (const [x, z] of corners) { xa = Math.min(xa, x); xb = Math.max(xb, x); za = Math.min(za, z); zb = Math.max(zb, z); }
+    // fond (là où aucune tuile n'est encore prête)
+    ctx.fillStyle = th.bg;
+    ctx.beginPath(); ctx.moveTo(corners[0][0], corners[0][1]); ctx.lineTo(corners[1][0], corners[1][1]); ctx.lineTo(corners[3][0], corners[3][1]); ctx.lineTo(corners[2][0], corners[2][1]); ctx.closePath(); ctx.fill();
     const size = BM_TILE / rs;
     const tx0 = Math.floor(xa / size), tx1 = Math.floor(xb / size), tz0 = Math.floor(za / size), tz1 = Math.floor(zb / size);
-    if ((tx1 - tx0 + 1) * (tz1 - tz0 + 1) > 140) return; // garde-fou
+    if ((tx1 - tx0 + 1) * (tz1 - tz0 + 1) > 160) return; // garde-fou
     const cxm = (xa + xb) / 2, czm = (za + zb) / 2;
     const list = [];
     for (let tx = tx0; tx <= tx1; tx++) for (let tz = tz0; tz <= tz1; tz++) list.push([tx, tz, Math.hypot((tx + 0.5) * size - cxm, (tz + 0.5) * size - czm)]);
     list.sort((a, b) => a[2] - b[2]);
     // rendu des tuiles manquantes, dans un budget de temps par image
     const t0 = performance.now();
-    let missing = 0;
     const ready = [];
+    let missing = 0;
     for (const [tx, tz] of list) {
-      const key = `${world}|${rs}|${tx}_${tz}|${q}`;
+      const key = `${layer}|${tx}_${tz}`;
       let t = bmTiles.get(key);
-      if (!t && performance.now() - t0 < 7 && bmRender(world, rs, tx, tz, q, now)) t = bmTiles.get(key);
+      if (!t && performance.now() - t0 < 8 && bmRender(world, layer, rs, th, q, tx, tz, now)) t = bmTiles.get(key);
       if (t) { t.used = now; ready.push(t); } else missing++;
     }
-    ctx.imageSmoothingEnabled = true;
-    const pad = 0.6 / s; // léger recouvrement contre les liserés entre tuiles
-    if (missing && this.fullRs && this.fullRs !== rs) {
-      // niveau précédent dessous en attendant
-      const prev = [];
-      for (const t of bmTiles.values()) {
-        if (t.world !== world || t.rs !== this.fullRs) continue;
-        if (t.x0 > xb || t.x0 + t.size < xa || t.z0 > zb || t.z0 + t.size < za) continue;
-        t.used = now; prev.push(t);
+    // tuiles voisines (hors champ) préparées s'il reste du temps : pas de trou en déplaçant la carte
+    if (!missing && performance.now() - t0 < 4) {
+      for (let tx = tx0 - 1; tx <= tx1 + 1 && performance.now() - t0 < 4; tx++) {
+        for (let tz = tz0 - 1; tz <= tz1 + 1 && performance.now() - t0 < 4; tz++) {
+          if (tx >= tx0 && tx <= tx1 && tz >= tz0 && tz <= tz1) continue;
+          const key = `${layer}|${tx}_${tz}`;
+          if (!bmTiles.has(key)) bmRender(world, layer, rs, th, q, tx, tz, now);
+          else bmTiles.get(key).used = now;
+        }
       }
-      for (const t of prev) ctx.drawImage(t.cv, t.x0, t.z0, t.size + pad, t.size + pad);
     }
-    for (const t of ready) ctx.drawImage(t.cv, t.x0, t.z0, t.size + pad, t.size + pad);
-    if (!missing) this.fullRs = rs;
+    ctx.imageSmoothingEnabled = true;
+    const drawLayer = (key, alpha) => {
+      ctx.globalAlpha = alpha;
+      for (const t of bmTiles.values()) {
+        if (t.layer !== key) continue;
+        if (t.x0 > xb || t.x0 + t.size < xa || t.z0 > zb || t.z0 + t.size < za) continue;
+        t.used = now;
+        ctx.drawImage(t.cv, t.x0, t.z0, t.size, t.size);
+      }
+      ctx.globalAlpha = 1;
+    };
+    if (!this.shown || this.shown === layer) {
+      // calque courant (s'il manque des tuiles pendant un déplacement : fond dessous, elles arrivent à l'image suivante)
+      for (const t of ready) ctx.drawImage(t.cv, t.x0, t.z0, t.size, t.size);
+      if (!missing && !this.shown) this.shown = layer;
+      this.fade = null;
+    } else if (missing) {
+      // nouveau palier en préparation : l'ancien reste affiché tel quel
+      drawLayer(this.shown, 1);
+    } else {
+      // nouveau palier prêt : fondu enchaîné
+      if (!this.fade || this.fade.to !== layer) this.fade = { from: this.shown, to: layer, t0: now };
+      const a = Math.min(1, (now - this.fade.t0) / BM_FADE);
+      drawLayer(this.fade.from, 1);
+      ctx.globalAlpha = a;
+      for (const t of ready) ctx.drawImage(t.cv, t.x0, t.z0, t.size, t.size);
+      ctx.globalAlpha = 1;
+      if (a >= 1) { this.shown = layer; this.fade = null; }
+    }
+    bmEvict(now);
   }
 
-  // Noms des villes, droits, en coordonnées écran ; toWorld -> écran via la fonction fournie
-  labels(ctx, s, W, H, toScreen, avoid) {
-    const list = BASEMAP.cities.get(BASEMAP.world);
-    if (!list || !list.length) return;
-    const boxes = [];
-    const fs = this.mini ? 10 : 12.5;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.lineJoin = 'round';
-    let n = 0;
-    for (const c of list) {
-      // à petite échelle, seules les grandes villes
-      const big = c.size * s;
-      if (big < (this.mini ? 6 : 4) && s < 0.05) continue;
-      const [x, y] = toScreen(c.x, c.z);
-      if (x < -60 || y < -20 || x > W + 60 || y > H + 20) continue;
-      const f = Math.round(Math.min(fs + 3, fs + big / 120));
-      ctx.font = `600 ${f}px "Inter RD", system-ui, sans-serif`;
-      const w = ctx.measureText(c.name).width + 8, h = f + 4;
-      const b = [x - w / 2, y - h / 2, x + w / 2, y + h / 2];
-      if (avoid && Math.abs(x - avoid[0]) < w / 2 + 26 && Math.abs(y - avoid[1]) < h / 2 + 26) continue;
-      if (boxes.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1])) continue;
-      boxes.push(b);
-      ctx.strokeStyle = 'rgba(10,11,13,0.92)'; ctx.lineWidth = 4;
-      ctx.strokeText(c.name, x, y);
-      ctx.fillStyle = '#dfe3e9';
-      ctx.fillText(c.name, x, y);
-      if (++n > (this.mini ? 12 : 40)) break;
+  _w(ctx, text, font) {
+    const key = font + '|' + text;
+    let w = this.wcache.get(key);
+    if (w === undefined) {
+      ctx.font = font;
+      w = ctx.measureText(text).width;
+      if (this.wcache.size > 3000) this.wcache.clear();
+      this.wcache.set(key, w);
     }
+    return w;
+  }
+
+  // Étiquettes (villes, quartiers, numéros de route, lieux utiles), droites même en « cap en haut ».
+  // toScreen : monde -> écran ; avoid : position écran du camion
+  labels(ctx, s, W, H, toScreen, avoid) {
+    const world = BASEMAP.world;
+    const th = bmTheme();
+    const now = performance.now();
+    const mini = this.mini;
+    const cand = [];
+    const on = (x, y, m) => x > -m && y > -m && x < W + m && y < H + m;
+    // villes et quartiers
+    for (const c of BASEMAP.cities.get(world) || []) {
+      const quarter = c.k === 'quarter';
+      if (quarter && s < (mini ? 0.2 : 0.11)) continue;
+      if (!quarter && s > 1.6) continue;              // très près : les quartiers suffisent
+      const [x, y] = toScreen(c.x, c.z);
+      if (!on(x, y, 80)) continue;
+      const fs = quarter ? (mini ? 10 : 11.5) : (mini ? 11 : 13.5);
+      const font = `${quarter ? 500 : 650} ${fs}px ${BM_FONT}`;
+      const w = this._w(ctx, c.name, font) + 10, h = fs + 6;
+      cand.push({ id: c.id, kind: quarter ? 'quarter' : 'city', x, y, w, h, prio: quarter ? 30 : 0, text: c.name, font });
+    }
+    // numéros de route
+    if (!mini || s >= 0.05) {
+      const minS = { motorway: 0.018, e: 0.018, national: 0.05, local: 0.16, other: 0.16 };
+      const seenRef = [];
+      for (const sh of BASEMAP.shields.get(world) || []) {
+        if (s < (minS[sh.s] || 0.16)) continue;
+        const [x, y] = toScreen(sh.x, sh.z);
+        if (!on(x, y, 40)) continue;
+        // même numéro trop proche à l'écran : un seul
+        if (seenRef.some((o) => o.ref === sh.ref && Math.abs(o.x - x) + Math.abs(o.y - y) < 260)) continue;
+        seenRef.push({ ref: sh.ref, x, y });
+        const font = `700 ${mini ? 10 : 11}px ${BM_FONT}`;
+        const w = Math.max(24, this._w(ctx, sh.ref, font) + 10), h = mini ? 15 : 17;
+        cand.push({ id: sh.id, kind: 'shield', x, y, w, h, prio: sh.s === 'motorway' || sh.s === 'e' ? 10 : 20, text: sh.ref, font, st: RdMapStyle.shieldStyle(sh) });
+      }
+    }
+    // lieux utiles
+    if (!mini) {
+      for (const p of BASEMAP.pois.get(world) || []) {
+        const g = RdMapStyle.POI[p.k];
+        if (!g || s < (RdMapStyle.POI_MIN_S[p.k] || 1)) continue;
+        const [x, y] = toScreen(p.x, p.z);
+        if (!on(x, y, 20)) continue;
+        cand.push({ id: 'p' + p.id, kind: 'poi', x, y, w: 20, h: 20, prio: 40 + (RdMapStyle.POI_PRIO[p.k] || 20), poi: p.k });
+      }
+    }
+    const avoidBox = avoid ? [[avoid[0] - 24, avoid[1] - 24, avoid[0] + 24, avoid[1] + 24]] : [];
+    // étiquettes entières seulement (jamais coupées par le bord)
+    const inside = cand.filter((c) => c.x - c.w / 2 >= 2 && c.y - c.h / 2 >= 2 && c.x + c.w / 2 <= W - 2 && c.y + c.h / 2 <= H - 2);
+    const placed = RdMapStyle.place(inside, this.lblPrev, avoidBox, W, H);
+    const next = new Set();
+    let anim = false;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const c of placed) {
+      next.add(c.id);
+      let t = this.lblSeen.get(c.id);
+      if (t === undefined) { t = this.lblPrev.size ? now : now - BM_FADE; this.lblSeen.set(c.id, t); }
+      const a = Math.min(1, (now - t) / 180);
+      if (a < 1) anim = true;
+      ctx.globalAlpha = a;
+      const x = c.x, y = c.y;
+      if (c.kind === 'shield') {
+        bmRoundRect(ctx, x - c.w / 2, y - c.h / 2, c.w, c.h, 3.5);
+        ctx.fillStyle = c.st.bg; ctx.fill();
+        ctx.lineWidth = 1; ctx.strokeStyle = th.id === 'jour' ? 'rgba(255,255,255,0.9)' : 'rgba(10,12,16,0.85)'; ctx.stroke();
+        ctx.font = c.font; ctx.fillStyle = c.st.fg;
+        ctx.fillText(c.text, x, y + 0.5);
+      } else if (c.kind === 'poi') {
+        bmPoiIcon(ctx, c.poi, x, y, 20, th);
+      } else {
+        // plaque plate translucide sous le nom (lisible sur les routes, sans halo)
+        bmRoundRect(ctx, x - c.w / 2, y - c.h / 2, c.w, c.h, 4);
+        ctx.fillStyle = th.plate; ctx.fill();
+        ctx.font = c.font; ctx.fillStyle = c.kind === 'quarter' ? th.quarter : th.text;
+        ctx.fillText(c.text, x, y + 0.5);
+      }
+    }
+    ctx.globalAlpha = 1;
+    for (const id of this.lblSeen.keys()) if (!next.has(id)) this.lblSeen.delete(id);
+    this.lblPrev = next;
+    return anim;
+  }
+}
+
+function bmRoundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.arcTo(x + w, y, x + w, y + r, r);
+  ctx.lineTo(x + w, y + h - r); ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+  ctx.lineTo(x + r, y + h); ctx.arcTo(x, y + h, x, y + h - r, r);
+  ctx.lineTo(x, y + r); ctx.arcTo(x, y, x + r, y, r);
+  ctx.closePath();
+}
+
+// Pictogramme d'un lieu utile (RdMapStyle.POI) : pastille carrée arrondie colorée, dessin blanc
+function bmPoiIcon(ctx, kind, x, y, size, th) {
+  const g = RdMapStyle.POI[kind];
+  if (!g) return;
+  const k = size / 20;
+  bmRoundRect(ctx, x - 9.5 * k, y - 9.5 * k, 19 * k, 19 * k, 5 * k);
+  ctx.fillStyle = g.bg; ctx.fill();
+  ctx.lineWidth = 1; ctx.strokeStyle = th.poiLine; ctx.stroke();
+  for (const e of g.g) {
+    ctx.fillStyle = e.fg === 'bg' ? g.bg : '#ffffff';
+    if (e.r) { const [rx, ry, rw, rh, rr] = e.r; bmRoundRect(ctx, x + rx * k, y + ry * k, rw * k, rh * k, Math.min(rr * k, (rw * k) / 2, (rh * k) / 2) || 0.01); ctx.fill(); }
+    else if (e.c) { ctx.beginPath(); ctx.arc(x + e.c[0] * k, y + e.c[1] * k, e.c[2] * k, 0, Math.PI * 2); ctx.fill(); }
+    else if (e.p) { ctx.beginPath(); ctx.moveTo(x + e.p[0] * k, y + e.p[1] * k); for (let i = 2; i < e.p.length; i += 2) ctx.lineTo(x + e.p[i] * k, y + e.p[i + 1] * k); ctx.closePath(); ctx.fill(); }
+    else if (e.t) { ctx.font = `800 ${Math.round(13 * k)}px ${BM_FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(e.t, x, y + 0.5 * k); }
   }
 }
 

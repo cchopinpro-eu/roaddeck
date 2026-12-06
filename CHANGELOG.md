@@ -3,15 +3,40 @@
 Les paquets de chaque version sont sur la page des
 [versions](https://github.com/cchopinpro-eu/roaddeck/releases) (empreinte SHA-256 publiée à côté).
 
-## Non publié
+## 1.2.0 (7 décembre 2026)
 
 ### Nouveautés
 
-- **Bouton « HUD pare-brise »** (sous les boutons de la carte) : affiche ou masque en direct, depuis l'appli, un HUD
-  d'accessoire projeté sur le pare-brise. Fonction facultative : elle ne sert qu'avec un HUD compatible (mod
-  personnel, non fourni avec RoadDeck) ; sans lui, le bouton n'a aucun effet en jeu. Détails et format attendu dans
-  `mod-screen/README.md`. Le HUD reste affiché par défaut et si le serveur est injoignable.
-- Serveur : `POST /api/ingame/view {hud}`, en-tête `X-RoadDeck-Hud` de `/ingame/scene.txt` et `GET /ingame/hud.txt`.
+- **Nouvelle carte GPS** (appli et écran de cabine) : style moderne sombre, thème jour/nuit automatique selon l'heure
+  du jeu, autoroutes en bleu, chaussées à leur vraie largeur, carrefours à leur forme exacte, numéros de route, villes
+  et lieux utiles (stations, parkings, hôtels, garages). Tuiles RDT2, régénérées automatiquement (`docs/format-carte.md`).
+- **Guidage refait** après un audit de toutes les intersections et de 4 000 trajets en Île-de-France : 7 062 annonces
+  fautives → 11. Plus de faux ronds-points, plus de « tournez » sur un rond-point, vrai numéro de sortie, phrases en
+  vrai français (« Au rond-point, prenez la deuxième sortie », « Prenez la sortie à droite », « Serrez à gauche »),
+  distances arrondies comme un GPS (`docs/audit-guidage.md`).
+- **Pack « GPS de pro »** : flèches de voies (appli et cabine), cartouches de direction à la française, route actuelle,
+  recherche tolérante aux fautes, favoris (Maison, Dépôt, étoiles) partagés entre appareils, recalcul deux fois plus
+  rapide.
+- **RoadDeck VTC 2** : clients variés (pressé, étudiant, touriste, senior…), carrière à paliers et catégories, courses
+  partagées, réservations, incidents de course, carte de chaleur, page à onglets Course / Gains / Carrière /
+  Historique. Voix des clients distinctes de celle du GPS ; la portière et les phrases du client ne sont plus coupées
+  par le GPS ; nouveau son de portière (`docs/vtc.md`).
+- **Packs activables** : chaque module s'allume ou s'éteint depuis l'écran Packs ; un pack coupé disparaît de l'appli,
+  de la cabine et des annonces. Le GPS reste toujours actif. Nouveaux packs : **Livreur**, **Auto-école**, **Radars et
+  alertes**, **Carnet de bord**, **Amis sur la carte** (convoi par code), **Overlay OBS**, **Statut Discord** (rich
+  presence), **Classement en ligne** (anonyme, facultatif).
+- **RoadDeck.exe** : lanceur avec grand QR code, état du jeu et du mod, installation dans le jeu en un clic, lancement
+  avec Windows, icône dans la zone de notification.
+- **Connexion facile** : page <https://roaddeck.digi-nord.eu/go> qui retrouve le PC RoadDeck du même réseau, nom
+  `roaddeck.local` (selon le réseau), page `/connect` refaite (`docs/connexion.md`).
+- **Appli installable** (PWA) : bouton « Installer l'appli ».
+- **Bouton « HUD pare-brise »** (sous les boutons de la carte) : affiche ou masque en direct un HUD d'accessoire
+  compatible (mod personnel, non fourni). Serveur : `POST /api/ingame/view {hud}`, `GET /ingame/hud.txt`.
+
+### Service en ligne
+
+- `leaderboard-api/` : API du classement, de la découverte `/go` et des convois, hébergée sur
+  `roaddeck-api.digi-nord.eu`. Aucune donnée personnelle : identifiants aléatoires, positions éphémères en mémoire.
 
 ## 1.1.0 (6 décembre 2026)
 

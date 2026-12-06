@@ -24,8 +24,10 @@ const DICTION = { lengthScale: 1.1, noiseScale: 0.5, noiseW: 0.6, sentenceSilenc
 // Phrases courantes, pré-générées au démarrage et à chaque changement de voix
 const COMMON = ['Vous êtes arrivé à destination.', 'Recalcul de l’itinéraire', 'Dans 300 mètres, tournez à droite.'];
 for (const a of ['Tournez à gauche', 'Tournez à droite', 'Prenez légèrement à gauche', 'Prenez légèrement à droite',
-  'Tournez franchement à gauche', 'Tournez franchement à droite', 'Restez à gauche', 'Restez à droite', 'Faites demi-tour',
-  'Au rond-point, prenez la 1re sortie', 'Au rond-point, prenez la 2e sortie', 'Au rond-point, prenez la 3e sortie', 'Au rond-point, prenez la 4e sortie']) COMMON.push(a + '.');
+  'Tournez franchement à gauche', 'Tournez franchement à droite', 'Serrez à gauche', 'Serrez à droite', 'Faites demi-tour',
+  'Prenez la sortie à droite', 'Prenez la sortie à gauche', 'Prenez la deuxième à droite', 'Prenez la deuxième à gauche',
+  'Au rond-point, prenez la première sortie', 'Au rond-point, prenez la deuxième sortie', 'Au rond-point, prenez la troisième sortie',
+  'Au rond-point, prenez la quatrième sortie']) COMMON.push(a + '.');
 
 // Descriptions connues des voix officielles (le reste est lu dans .onnx.json et MODEL_CARD)
 const KNOWN = {

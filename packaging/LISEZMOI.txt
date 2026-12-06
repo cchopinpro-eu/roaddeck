@@ -19,15 +19,26 @@ Installation
    - copie RoadDeck dans %LOCALAPPDATA%\Programs\RoadDeck ;
    - copie les plugins dans <jeu>\bin\win_x64\plugins et le mod RoadDeck_Screen.scs dans
      Documents\Euro Truck Simulator 2\mod ;
-   - crée le raccourci « RoadDeck » ;
-   - propose d'ouvrir le pare-feu (ports 8080 et 8443, réseau privé) et de télécharger la voix (≈ 90 Mo).
-3. Lancez « RoadDeck ». Au premier lancement, la carte est générée à partir des fichiers du jeu
-   (une à deux minutes) ; l'avancement s'affiche dans l'appli et sur la page « Carte et mods ».
-4. Sur le téléphone : scannez le QR code de la page qui s'ouvre, ou tapez l'adresse affichée dans la
-   fenêtre de RoadDeck. En HTTPS (port 8443), acceptez l'avertissement du certificat (créé par RoadDeck
-   sur votre PC) : l'écran du téléphone reste alors allumé.
+   - crée le raccourci « RoadDeck » (vers RoadDeck.exe) ;
+   - propose d'ouvrir le pare-feu (TCP 8080, 8443 et 80, UDP 5353 ; réseau privé) et de télécharger
+     la voix (≈ 90 Mo).
+3. Lancez « RoadDeck ». Sa fenêtre affiche un grand QR code, l'adresse à taper et l'état : serveur, jeu
+   détecté, plugin et mod installés (bouton « Installer dans le jeu »), données reçues. Fermer la fenêtre
+   la range près de l'horloge de Windows : RoadDeck continue de tourner (clic droit sur l'icône,
+   « Quitter RoadDeck » pour l'arrêter). Case « Lancer avec Windows » pour l'avoir à chaque démarrage.
+   Au premier lancement, la carte est générée à partir des fichiers du jeu (une à deux minutes).
+4. Sur le téléphone, sur le même Wi-Fi : scannez le QR code avec l'appareil photo, ou ouvrez
+   roaddeck.digi-nord.eu/go (retrouve votre PC tout seul), puis ajoutez la page à l'écran d'accueil.
+   Aide en images : bouton « Aide détaillée à la connexion » (http://localhost:8080/connect).
 5. Dans le jeu : au premier lancement, acceptez le message sur les « fonctions avancées du SDK ».
    Pour la carte sur l'écran GPS de la cabine, activez « RoadDeck Screen » dans le gestionnaire de mods.
+
+Sans la fenêtre : RoadDeck.bat (console) ou RoadDeck-sans-fenetre.vbs, et Arreter-RoadDeck.bat.
+
+Lien roaddeck.digi-nord.eu/go : toutes les 5 minutes, RoadDeck envoie à l'API RoadDeck l'adresse locale
+du PC (192.168.x.y), un nom anonyme (PC-xxxx) et un identifiant aléatoire, gardés au plus 10 minutes en
+mémoire et rendus seulement aux appareils de la même box. Case « Lien roaddeck.digi-nord.eu/go » de la
+fenêtre RoadDeck pour le couper.
 
 Mods de carte
 -------------
@@ -48,7 +59,7 @@ Limites
 Désinstallation
 ---------------
 Desinstaller.bat (dans ce dossier ou dans %LOCALAPPDATA%\Programs\RoadDeck) retire les plugins, le mod,
-les raccourcis et les règles du pare-feu ; il demande s'il faut aussi supprimer la carte, les réglages
+les raccourcis, le lancement avec Windows et les règles du pare-feu ; il demande s'il faut aussi supprimer la carte, les réglages
 et la voix téléchargée. Rien d'autre n'a été modifié.
 
 Licence

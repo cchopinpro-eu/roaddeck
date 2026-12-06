@@ -240,7 +240,8 @@ class DemoSim {
       fuel: this.fuel, frng: this.fuel / consAvg, fcon: consAvg, fw: this.fuel < this.fuelCap * 0.15 ? 1 : 0, adb: 61,
       x: pos.x, y: 42, z: pos.z, hd: pos.hd,
       bl: blinkL ? 1 : 0, br: blinkR ? 1 : 0, bll: blinkL && blinkPhase ? 1 : 0, brl: blinkR && blinkPhase ? 1 : 0,
-      hz: 0, lp: night ? 1 : 0, lb: night ? 1 : 0, hb: 0, bc: 0,
+      hz: this.hazardAtEnd && this.arrived && this.v < 0.3 ? 1 : 0, // feux de détresse : arrêt d'une course VTC
+      lp: night ? 1 : 0, lb: night ? 1 : 0, hb: 0, bc: 0,
       pb: this.v < 0.1 && this.stopTimer <= 0 && target === 0 ? 1 : 0, mb: 0, ret: acc < -0.5 ? 2 : 0,
       eng: 1, ele: 1, wt: 86, op: 4.6, ap: 129, bat: 27.6,
       wear: { en: this.wear.en, tr: this.wear.tr, ca: this.wear.ca, ch: this.wear.ch, wh: this.wear.wh },

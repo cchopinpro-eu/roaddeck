@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>RoadDeck : ouvrir l’écran de bord</title>
+<meta name="description" content="Retrouve automatiquement le PC où tourne RoadDeck sur votre Wi-Fi et ouvre l’écran de bord.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0a0b0d">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-title" content="RoadDeck">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<style>
+@font-face { font-family: Inter; src: url(../fonts/inter-latin.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+:root { --bg: #0a0b0d; --s1: #15181c; --s2: #1b1f24; --s3: #252a31; --line: #2a3038; --text: #f4f6f8; --text-2: #b3bac4; --text-3: #8a929e; --accent: #ff8a1e; --accent-hi: #ffa64a; --accent-ink: #1f1000; --ok: #30d158; }
+* { box-sizing: border-box; }
+html { background: var(--bg); color: var(--text); font-family: Inter, "Segoe UI", system-ui, Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px 18px; }
+.box { width: 100%; max-width: 520px; }
+.brand { display: flex; align-items: center; gap: 12px; font-size: 22px; font-weight: 600; margin-bottom: 22px; }
+.brand b { color: var(--accent); font-weight: 800; }
+.card { background: var(--s1); border: 1px solid var(--line); border-radius: 24px; padding: 24px; }
+h1 { margin: 0 0 8px; font-size: 24px; line-height: 1.2; }
+p { margin: 0 0 12px; color: var(--text-2); line-height: 1.55; }
+p b, li b { color: var(--text); }
+.spin { width: 34px; height: 34px; border-radius: 50%; border: 3px solid var(--s3); border-top-color: var(--accent); animation: r 0.9s linear infinite; margin-bottom: 16px; }
+@keyframes r { to { transform: rotate(360deg); } }
+.list { display: grid; gap: 10px; margin: 16px 0 4px; }
+.pc { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--accent); color: var(--accent-ink); text-decoration: none; border-radius: 14px; padding: 14px 18px; font-weight: 700; font-size: 17px; }
+.pc small { font-weight: 500; opacity: .75; font-size: 14px; }
+.pc.alt { background: var(--s3); color: var(--text); }
+ol, ul { margin: 6px 0 14px; padding-left: 20px; color: var(--text-2); line-height: 1.55; display: grid; gap: 6px; }
+code { font-family: ui-monospace, Consolas, monospace; color: var(--text); background: var(--s3); padding: 1px 7px; border-radius: 6px; }
+a { color: var(--accent-hi); }
+.foot { margin-top: 18px; color: var(--text-3); font-size: 13px; line-height: 1.5; }
+.hidden { display: none !important; }
+</style>
+</head>
+<body>
+<main class="box">
+  <div class="brand"><img src="../favicon.svg" alt="" width="36" height="36"><span>Road<b>Deck</b></span></div>
+
+  <section class="card" id="search">
+    <div class="spin" aria-hidden="true"></div>
+    <h1>Recherche de votre PC RoadDeck…</h1>
+    <p>Sur le même Wi-Fi que le PC où tourne RoadDeck.</p>
+  </section>
+
+  <section class="card hidden" id="found">
+    <h1 id="foundTitle">PC trouvé</h1>
+    <p id="foundText">Ouverture de l’écran de bord…</p>
+    <div class="list" id="pcs"></div>
+  </section>
+
+  <section class="card hidden" id="none">
+    <h1>Aucun PC RoadDeck trouvé</h1>
+    <p id="noneWhy">Aucun PC RoadDeck ne s’est signalé depuis votre réseau.</p>
+    <ol>
+      <li>Lancez <b>RoadDeck</b> sur le PC (icône près de l’horloge de Windows) et attendez une minute.</li>
+      <li>Mettez ce téléphone sur le <b>même Wi-Fi</b> que le PC : pas de données mobiles, pas de VPN.</li>
+      <li>Réessayez : <a href="./" id="retry">rechercher à nouveau</a>.</li>
+    </ol>
+    <p>Sinon, sur le même Wi-Fi :</p>
+    <ul>
+      <li>scannez le <b>QR code</b> affiché par RoadDeck sur le PC</li>
+      <li>ou ouvrez <a href="http://roaddeck.local:8080/">http://roaddeck.local:8080</a> (iPhone, iPad, Android 12 et plus)</li>
+      <li id="lastLi" class="hidden">ou la dernière adresse utilisée : <a id="last" href="#"></a></li>
+    </ul>
+  </section>
+
+  <p class="foot">Astuce : ajoutez cette page à l’écran d’accueil, elle retrouvera votre PC même si son adresse change.<br>
+  Votre PC publie seulement son adresse locale (192.168.x.x) et un nom anonyme, gardés quelques minutes, et visibles uniquement depuis votre réseau. <a href="../">RoadDeck</a></p>
+</main>
+<script>
+(function () {
+  'use strict';
+  var API = 'https://roaddeck-api.digi-nord.eu/v1/discover';
+  var LAST = 'roaddeck.last';
+  // seules des adresses de réseau local sont suivies (jamais une URL publique reçue de l'API)
+  var LAN = /^https?:\/\/(10\.\d{1,3}|192\.168|172\.(1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}(:\d{1,5})?\/?$/;
+  var $ = function (id) { return document.getElementById(id); };
+  function show(id) { ['search', 'found', 'none'].forEach(function (s) { $(s).classList.toggle('hidden', s !== id); }); }
+
+  function lastUrl() { try { var u = localStorage.getItem(LAST); return u && LAN.test(u) ? u : null; } catch (e) { return null; } }
+  // Navigation de premier niveau : une page HTTPS ne peut pas lire une adresse HTTP du réseau local (contenu mixte),
+  // mais peut s'y rendre. On mémorise l'adresse choisie pour le repli.
+  function go(url) { try { localStorage.setItem(LAST, url); } catch (e) {} location.replace(url); }
+
+  function fallback(why) {
+    show('none');
+    if (why) $('noneWhy').textContent = why;
+    var l = lastUrl();
+    if (l) { $('last').href = l; $('last').textContent = l.replace(/\/$/, ''); $('lastLi').classList.remove('hidden'); }
+  }
+
+  function render(pcs) {
+    pcs = (pcs || []).map(function (p) {
+      var urls = (p.lanUrls || []).filter(function (u) { return typeof u === 'string' && LAN.test(u); });
+      var http = urls.filter(function (u) { return u.indexOf('http://') === 0; });
+      return { name: String(p.name || 'PC').slice(0, 32), url: (http[0] || urls[0]), age: +p.age || 0 };
+    }).filter(function (p) { return p.url; });
+    if (!pcs.length) return fallback(null);
+    show('found');
+    var box = $('pcs');
+    box.textContent = '';
+    pcs.forEach(function (p, i) {
+      var a = document.createElement('a');
+      a.className = 'pc' + (i ? ' alt' : '');
+      a.href = p.url;
+      a.addEventListener('click', function (e) { e.preventDefault(); go(p.url); });
+      var b = document.createElement('span'); b.textContent = 'Ouvrir ' + p.name;
+      var s = document.createElement('small'); s.textContent = p.url.replace(/^https?:\/\//, '').replace(/\/$/, '');
+      a.appendChild(b); a.appendChild(s);
+      box.appendChild(a);
+    });
+    if (pcs.length === 1) {
+      $('foundTitle').textContent = 'PC trouvé : ' + pcs[0].name;
+      $('foundText').textContent = 'Ouverture de l’écran de bord… Si rien ne se passe, touchez le bouton.';
+      setTimeout(function () { go(pcs[0].url); }, 500);
+    } else {
+      $('foundTitle').textContent = pcs.length + ' PC RoadDeck sur ce réseau';
+      $('foundText').textContent = 'Choisissez le vôtre (le nom est affiché dans RoadDeck sur le PC, page de connexion).';
+    }
+  }
+
+  var ctl = window.AbortController ? new AbortController() : null;
+  var timer = setTimeout(function () { if (ctl) ctl.abort(); }, 8000);
+  fetch(API, { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: ctl ? ctl.signal : undefined })
+    .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(function (d) { clearTimeout(timer); render(d && d.pcs); })
+    .catch(function () { clearTimeout(timer); fallback('Le service de recherche ne répond pas pour l’instant (Internet indisponible ?).'); });
+})();
+</script>
+</body>
+</html>

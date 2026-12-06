@@ -13,7 +13,7 @@ const http = require('http');
 
 const DIR = path.join(__dirname, '..');
 const env = { ...process.env, ROADDECK_OFFLINE: '1' };
-const TESTS = ['mapsources', 'router', 'maneuvers', 'pcvoice', 'map', 'autoroute', 'ingame', 'ingame-scenes'];
+const TESTS = ['mapsources', 'router', 'maneuvers', 'pcvoice', 'map', 'autoroute', 'guidage-idf', 'ingame', 'ingame-scenes', 'vtc', 'modules', 'discord', 'friends', 'recalc', 'gpspro', 'radars', 'carnet', 'livreur', 'autoecole', 'leaderboard', 'placenames'];
 const failed = [];
 
 for (const t of TESTS) {
@@ -24,7 +24,9 @@ for (const t of TESTS) {
 
 const PORT = 8093, UDP = 30013;
 const senv = { ...env, ROADDECK_PORT: String(PORT), ROADDECK_UDP_PORT: String(UDP), ROADDECK_HTTPS_PORT: '0', ROADDECK_MAPGEN: '0', ROADDECK_PCVOICE: '0', ROADDECK_NAV_FILE: path.join(require('os').tmpdir(), `roaddeck-ci-nav-${process.pid}.json`),
-  ROADDECK_SETTINGS_FILE: path.join(require('os').tmpdir(), `roaddeck-ci-settings-${process.pid}.json`) };
+  ROADDECK_SETTINGS_FILE: path.join(require('os').tmpdir(), `roaddeck-ci-settings-${process.pid}.json`),
+  ROADDECK_VTC_FILE: path.join(require('os').tmpdir(), `roaddeck-ci-vtc-${process.pid}.json`),
+  ROADDECK_LEADERBOARD_FILE: path.join(require('os').tmpdir(), `roaddeck-ci-leaderboard-${process.pid}.json`) };
 console.log(`\n=== test/smoke.js (serveur de test sur le port ${PORT})`);
 const srv = spawn(process.execPath, ['index.js'], { cwd: DIR, env: senv, stdio: ['ignore', 'pipe', 'pipe'] });
 let out = '';
@@ -41,6 +43,8 @@ const up = () => new Promise((res) => http.get({ host: '127.0.0.1', port: PORT, 
   }
   srv.kill();
   try { require('fs').unlinkSync(senv.ROADDECK_SETTINGS_FILE); } catch {}
+  try { require('fs').unlinkSync(senv.ROADDECK_VTC_FILE); } catch {}
+  try { require('fs').unlinkSync(senv.ROADDECK_LEADERBOARD_FILE); } catch {}
   console.log(failed.length ? `\nÉCHEC : ${failed.join(', ')}` : '\nTous les tests sans le jeu passent.');
   process.exit(failed.length ? 1 : 0);
 })();

@@ -1,0 +1,2 @@
+# fichiers destinés à une VM Linux : fins de ligne LF même sur une copie Windows (scp de backup.sh, .service, .env)
+* text=auto eol=lf

@@ -13,11 +13,17 @@
   <title>RoadDeck</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-maskable-192.png">
   <link rel="preload" href="fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="fonts/fonts.css">
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="vtc.css">
+  <link rel="stylesheet" href="connect-card.css">
+  <link rel="stylesheet" href="modules.css">
+  <link rel="stylesheet" href="gpspro.css">
+  <link rel="stylesheet" href="friends.css">
+  <link rel="stylesheet" href="extras.css">
 </head>
 <body data-view="home">
 
@@ -66,6 +72,7 @@
     <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9.5 6l6 6-6 6"/></symbol>
     <symbol id="i-hud" viewBox="0 0 24 24"><path d="M3 15.5L5.2 6.8a2 2 0 0 1 1.9-1.5h9.8a2 2 0 0 1 1.9 1.5L21 15.5"/><path d="M2.5 18.5h19"/><path d="M9 12.5V9h2.2M9 10.8h1.8M13.2 9v3.5h2"/></symbol>
     <symbol id="i-hud-off" viewBox="0 0 24 24"><path d="M3 15.5L5.2 6.8a2 2 0 0 1 1.9-1.5h9.8a2 2 0 0 1 1.9 1.5L21 15.5"/><path d="M2.5 18.5h19"/><path d="M4.5 3.5l15 17"/></symbol>
+    <symbol id="i-vtc" viewBox="0 0 24 24"><path d="M5.2 11l1.5-4a2 2 0 0 1 1.9-1.3h6.8a2 2 0 0 1 1.9 1.3l1.5 4"/><rect x="3.5" y="11" width="17" height="6" rx="2"/><path d="M6.5 17v2.2M17.5 17v2.2"/><circle cx="7.6" cy="14" r="1.1" class="fill" fill="currentColor" stroke="none"/><circle cx="16.4" cy="14" r="1.1" class="fill" fill="currentColor" stroke="none"/></symbol>
     <symbol id="i-zoom" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5M8 10.5h5M10.5 8v5"/></symbol>
   </defs>
 </svg>
@@ -97,6 +104,7 @@
     <button data-go="job" aria-label="Mission"><svg><use href="#i-job"/></svg><span>Mission</span></button>
     <button data-go="truck" aria-label="Camion"><svg><use href="#i-truck"/></svg><span>Camion</span></button>
     <button data-go="radio" aria-label="Radio"><svg><use href="#i-radio"/></svg><span>Radio</span><i class="dock-live hidden" id="dockRadioDot"></i></button>
+    <button data-go="vtc" aria-label="VTC"><svg><use href="#i-vtc"/></svg><span>VTC</span><i class="dock-live hidden" id="dockVtcDot"></i></button>
   </nav>
 
   <main class="views">
@@ -421,7 +429,109 @@
         <div class="panel radio-list" id="rList"></div>
       </div>
     </section>
+
+    <!-- ================= VTC (RoadDeck VTC : web/vtc.js, docs/vtc.md) ================= -->
+    <section class="view view-vtc" data-view="vtc">
+      <div class="vtc-wrap">
+        <div class="vtc-bar">
+          <button class="vtc-switch" id="vOnline" aria-pressed="false"><i></i><span id="vOnlineTxt">Hors ligne</span></button>
+          <div class="vtc-tabs" role="tablist" id="vTabs">
+            <button role="tab" data-tab="course" class="on">Course</button><button role="tab" data-tab="gains">Gains</button><button role="tab" data-tab="carriere">Carrière</button><button role="tab" data-tab="historique">Historique</button>
+          </div>
+          <div class="vtc-today"><div class="lbl">Aujourd’hui · net</div><b id="vToday">0,00 €</b><small id="vTodaySub">0 course</small></div>
+        </div>
+
+        <!-- Course -->
+        <div class="vtc-tab on" data-tab="course">
+          <div class="vtc-grid">
+            <div class="panel vtc-main"><div class="vtc-stage" id="vStage"></div></div>
+            <div class="vtc-side">
+              <div class="vtc-kpis">
+                <div class="panel stat"><div class="lbl">Niveau</div><b id="vLevel">–</b><div class="vtc-mini-bar"><i id="vLevelBar"></i></div></div>
+                <div class="panel stat"><div class="lbl">Note <small id="vRatingN"></small></div><b id="vRating">–</b></div>
+                <div class="panel stat"><div class="lbl">Conduite</div><b id="vDrive">0 min</b><small id="vDriveSub"></small></div>
+                <div class="panel stat"><div class="lbl">Acceptation</div><b id="vAcceptRate">–</b></div>
+              </div>
+              <div class="panel vtc-panel vtc-heat-panel"><div class="panel-title"><span class="app-ico c-nav" aria-hidden="true"><svg><use href="#i-nav"/></svg></span>Demande autour de vous<span class="grow"></span><span class="vtc-legend"><i class="h1"></i><i class="h2"></i><i class="h3"></i><i class="h4"></i></span></div>
+                <div class="vtc-heat"><canvas id="vHeat"></canvas><div class="vtc-heat-empty hidden" id="vHeatEmpty">Carte indisponible</div></div>
+                <div class="vtc-events" id="vEvents"></div>
+              </div>
+              <div class="panel vtc-panel"><div class="panel-title"><span class="app-ico c-drive" aria-hidden="true"><svg><use href="#i-flag"/></svg></span>Défis et réservations</div><div id="vBookings"></div><div id="vChallenges"></div></div>
+              <!-- Pack « classement » : classement VTC en ligne (web/vtc.js, docs/classement.md) -->
+              <div class="panel vtc-panel vtc-lb" id="vLb" data-pack="classement">
+                <div class="panel-title"><span class="app-ico c-radio" aria-hidden="true"><svg><use href="#i-star"/></svg></span>Classement en ligne</div>
+                <div class="vtc-lb-row"><div class="grow"><b>Participer au classement</b><small id="vLbWho">Désactivé</small></div><button class="vtc-toggle" id="vLbOn" aria-pressed="false" aria-label="Participer au classement"><i></i></button></div>
+                <form class="vtc-lb-pseudo hidden" id="vLbForm" autocomplete="off">
+                  <label for="vLbPseudo">Votre pseudo (3 à 20 caractères)</label>
+                  <div class="vtc-lb-in"><input id="vLbPseudo" maxlength="20" placeholder="Routier 59" spellcheck="false"><button class="btn primary" type="submit">Valider</button><button class="btn ghost-btn" type="button" id="vLbCancel">Annuler</button></div>
+                  <div class="vtc-lb-err" id="vLbErr"></div>
+                </form>
+                <p class="vtc-note">Facultatif et anonyme : seuls votre pseudo, un identifiant tiré au hasard et le résumé de la journée (gains, courses, note, km) sont envoyés. Désactivable à tout moment.</p>
+                <div class="vtc-lb-send hidden" id="vLbSendRow"><button class="btn" id="vLbSend">Envoyer ma journée</button><span id="vLbSendMsg"></span></div>
+                <div class="vtc-lb-state" id="vLbState"></div>
+                <div class="vtc-lb-tabs" role="tablist" id="vLbTabs"><button role="tab" data-p="day">Jour</button><button role="tab" data-p="week" class="on">Semaine</button><button role="tab" data-p="all">Tout</button></div>
+                <div class="vtc-lb-top" id="vLbTop"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Gains -->
+        <div class="vtc-tab" data-tab="gains">
+          <div class="vtc-cols">
+            <div class="panel vtc-panel"><div class="panel-title"><span class="app-ico c-fuel" aria-hidden="true"><svg><use href="#i-fuel"/></svg></span>Compte du jour et de la semaine</div><div id="vAccounts"></div></div>
+            <div class="vtc-col">
+              <div class="panel vtc-panel"><div class="panel-title"><span class="app-ico c-clock" aria-hidden="true"><svg><use href="#i-clock"/></svg></span>7 derniers jours (net)</div><div id="vDays" class="vtc-days"></div></div>
+              <div class="panel vtc-panel"><div class="panel-title"><span class="app-ico c-truck" aria-hidden="true"><svg><use href="#i-truck"/></svg></span>Réglages</div>
+                <form class="vtc-form" id="vSettings">
+                  <label>Prix du litre<span><input type="number" step="0.01" min="0" max="10" name="fuelPrice"> €/L</span></label>
+                  <label>Commission de la plateforme<span><input type="number" step="0.5" min="0" max="60" name="commissionPct"> %</span></label>
+                  <label>Frais du véhicule<span><input type="number" step="0.01" min="0" max="2" name="feePerKm"> €/km</span></label>
+                  <label>Pause conseillée après<span><input type="number" step="0.25" min="0.25" max="12" name="pauseAdviseH"> h</span></label>
+                  <label>Pause obligatoire après<span><input type="number" step="0.25" min="0.5" max="14" name="pauseForceH"> h</span></label>
+                  <label>Durée d’une pause<span><input type="number" step="1" min="1" max="120" name="pauseMinMin"> min</span></label>
+                  <button class="btn primary" type="submit">Enregistrer</button>
+                </form>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Carrière -->
+        <div class="vtc-tab" data-tab="carriere">
+          <div class="vtc-cols">
+            <div class="vtc-col">
+              <div class="panel vtc-panel" id="vCareer"></div>
+              <div class="panel vtc-panel"><div class="panel-title"><span class="app-ico c-drive" aria-hidden="true"><svg><use href="#i-vtc"/></svg></span>Catégories</div><div id="vCats" class="vtc-cats"></div></div>
+            </div>
+            <div class="vtc-col">
+              <div class="panel vtc-panel"><div class="panel-title"><span class="app-ico c-job" aria-hidden="true"><svg><use href="#i-flag"/></svg></span>Objectifs de la semaine<span class="grow"></span><small id="vWeekKey"></small></div><div id="vWeek"></div></div>
+              <div class="panel vtc-panel"><div class="panel-title"><span class="app-ico c-radio" aria-hidden="true"><svg><use href="#i-flag"/></svg></span>Records</div><div id="vRecords" class="vtc-records"></div></div>
+              <div class="panel vtc-panel"><div class="panel-title"><span class="app-ico c-clock" aria-hidden="true"><svg><use href="#i-flag"/></svg></span>Badges <small id="vBadgeN"></small></div><div id="vBadges" class="vtc-badges"></div></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Historique -->
+        <div class="vtc-tab" data-tab="historique">
+          <div class="panel vtc-panel vtc-history"><div class="panel-title"><span class="app-ico c-job" aria-hidden="true"><svg><use href="#i-clock"/></svg></span>Historique<span class="grow"></span><small id="vHistSum"></small></div><div id="vHistory" class="vtc-hist-list"></div></div>
+        </div>
+      </div>
+    </section>
   </main>
+
+  <!-- RoadDeck VTC : demande entrante, plein écran au-dessus de toutes les vues -->
+  <div class="vtc-incoming hidden" id="vIncoming" role="dialog" aria-modal="true" aria-label="Nouvelle course">
+    <div class="vtc-in-card">
+      <div class="vtc-in-head"><span class="vtc-step pickup" id="vInTitle">Nouvelle course</span><span id="vInChips" class="vtc-chips"></span><span class="grow"></span><b id="vInLeft">15 s</b></div>
+      <div class="vtc-in-bar"><i id="vInBar"></i></div>
+      <div class="vtc-in-body">
+        <div class="vtc-in-left"><div class="vtc-in-price" id="vInPrice">--</div><div class="vtc-in-surge" id="vInSurge">Prix estimé</div><div id="vInClient"></div></div>
+        <div class="vtc-stops" id="vInStops"></div>
+      </div>
+      <div class="vtc-in-btns"><button class="btn vtc-decline" id="vDecline">Refuser</button><button class="btn primary vtc-accept" id="vAccept">Accepter</button></div>
+    </div>
+  </div>
 
   <div class="toast hidden" id="toast"></div>
   <div class="awake-hint hidden" id="awakeHint">Touchez l’écran pour garder l’écran allumé</div>
@@ -431,10 +541,17 @@
 <audio id="audio" preload="none"></audio>
 <script src="vendor/leaflet/leaflet.js"></script>
 <script src="keepawake.js"></script>
+<script src="mapstyle.js"></script>
 <script src="basemap.js"></script>
 <script src="announcer.js"></script>
 <script src="routegeom.js"></script>
 <script src="app.js"></script>
+<script src="vtc.js"></script>
+<script src="modules.js"></script>
+<script src="gpspro.js"></script>
+<script src="friends.js"></script>
+<script src="extras.js"></script>
 <script src="mapgen-banner.js"></script>
+<script src="connect-card.js"></script>
 </body>
 </html>

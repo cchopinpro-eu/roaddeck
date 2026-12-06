@@ -26,7 +26,7 @@ const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 
 // À incrémenter quand le format des données produites par build-map.js change (force une régénération).
-const MAP_TOOL_VERSION = 3;
+const MAP_TOOL_VERSION = 4; // 4 : carte v2 (vt/ RDT2, poi.json, labels.json ; export avec points de carte, courbes et surimpressions)
 const BASE_WORLD = 'europe';
 const APP_ID = '227300'; // Euro Truck Simulator 2 sur Steam
 

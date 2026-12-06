@@ -25,6 +25,7 @@ const path = require('path');
 const zlib = require('zlib');
 const { execFileSync, spawnSync } = require('child_process');
 const src = require('../mapsources');
+const names = require('../placenames'); // noms d'entreprises et de lieux normalisés
 
 const ROOT = path.join(__dirname, '..');
 const args = process.argv.slice(2);
@@ -894,7 +895,8 @@ function buildDepots(raw, world, cities) {
     const k = `${c.company}|${c.city}|${Math.round(c.x)}|${Math.round(c.z)}`;
     if (seen.has(k)) continue;
     seen.add(k);
-    out.push({ world, company: c.company, companyName: raw.companyNames[c.company] || c.company, city: c.city, cityName: cityName.get(c.city) || c.city, x: Math.round(c.x * 10) / 10, z: Math.round(c.z * 10) / 10 });
+    const d = names.fixDepot({ world, company: c.company, companyName: raw.companyNames[c.company] || c.company, city: c.city, cityName: cityName.get(c.city) || c.city, x: Math.round(c.x * 10) / 10, z: Math.round(c.z * 10) / 10 });
+    if (d) out.push(d); // nom illisible : écarté
   }
   return out;
 }
@@ -983,6 +985,8 @@ function main() {
     log(`${world} : graphe ${gs.N} nœuds, ${gs.E} arêtes, ${gs.P} points (${(gs.bytes / 1048576).toFixed(1)} Mo) ; ${conn.components} composantes, la plus grande = ${(conn.largestShare * 100).toFixed(1)} % ; chaînes ${stats.chains} (sens d'après les prefabs : ${stats.chainsWithPrefabEvidence}, différents des voies : ${stats.chainsLanesDisagree}) ; ferries ${stats.ferryLinks} ; élagage : ${stats.scc.droppedNodes} nœuds / ${stats.scc.droppedEdges} arêtes hors des composantes fortement connexes (gardées : ${stats.scc.kept.join(', ')})`);
     const ts = buildTiles(raw, g, dir);
     log(`${world} : ${ts.files} tuiles vectorielles (${(ts.bytes / 1048576).toFixed(1)} Mo, ${(ts.gzBytes / 1048576).toFixed(1)} Mo compressées)`);
+    // carte v2 (tuiles RDT2 dans vt/, poi.json, labels.json) : server/tools/map-style/build.js
+    require('./map-style/build').build({ raw, g, dir, world, viewCls: displayClasses(raw), prefabKind, log });
     const cities = buildCities(raw);
     fs.writeFileSync(path.join(dir, 'cities.json'), JSON.stringify({ world, cities }, null, 0));
     const depots = buildDepots(raw, world, cities);

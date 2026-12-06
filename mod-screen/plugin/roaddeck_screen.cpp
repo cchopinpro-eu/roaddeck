@@ -16,11 +16,19 @@
 //     (UpdateSubresource + GenerateMips + Flush). Le contexte de rendu du jeu n'est jamais utilisé par la DLL :
 //     aucun appel D3D11 dans le fil de rendu du jeu, aucun hook appelé à chaque image.
 //
-//  4. HUD vitesse du pare-brise (HUD d'accessoire compatible, facultatif, non fourni) : son UI se termine par une image plein cadre qui
+//  4. HUD vitesse du pare-brise (mod RoadDeck HUD, facultatif) : son UI se termine par une image plein cadre qui
 //     pointe vers une 2e texture signature, MASK_W x MASK_H (« masque »). La DLL la remplace de la même façon par une
 //     texture partagée, entièrement transparente (HUD affiché, défaut) ou noir opaque (HUD masqué : noir = invisible sur
 //     le verre au matériau additif). L'état vient du serveur (en-tête X-RoadDeck-Hud de scene.txt, ou /ingame/hud.txt
 //     quand aucun écran GPS RoadDeck n'est chargé), réglé dans l'appli ; serveur injoignable = HUD affiché.
+//
+//  5. Téléphone du mode VTC (mod RoadDeck HUD, W124) : l'écran du téléphone 3D de la cabine affiche directement
+//     (matériau 3D, sans UI) une 3e texture signature, PHONE_W x PHONE_H. La DLL la remplace par une texture partagée
+//     dessinée par un 2e fil depuis la scène « téléphone » du serveur (GET /ingame/phone.txt, RDS1 portrait), ~5 images/s,
+//     réécrite seulement si la scène a changé ; écran « RoadDeck VTC - hors ligne » si le serveur ne la fournit pas.
+//  6. Raccourcis du mode VTC : un 3e fil lit le clavier (GetAsyncKeyState, front montant, fenêtre du jeu au premier
+//     plan) et, en option, un bouton de manette/volant (joyGetPosEx), puis envoie POST /api/vtc/accept ou /decline.
+//     Jamais dans le fil de rendu du jeu.
 //
 // Sécurité : aucune exception ne remonte dans le jeu (en cas d'échec, la création d'origine est faite) ; si
 // D3D11 n'est pas utilisé (OpenGL), rien n'est posé ; le module est épinglé (jamais déchargé) pour que l'entrée
@@ -37,6 +45,7 @@
 #include <wincodec.h>
 #include <winhttp.h>
 #include <shlobj.h>
+#include <mmsystem.h>
 
 #include <atomic>
 #include <chrono>
@@ -67,8 +76,10 @@
 #pragma comment(lib, "winhttp.lib")
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "winmm.lib")
+#pragma comment(lib, "user32.lib")
 
-#define RDS_VERSION "1.1.0"
+#define RDS_VERSION "1.0.0"
 
 namespace {
 
@@ -76,8 +87,11 @@ namespace {
 
 // Signature de la texture de l'écran (doit correspondre à mod-screen/tools/build_mod.py)
 constexpr UINT SIG_W = 1024, SIG_H = 1012;
-// Signature de la texture « masque » du HUD du pare-brise (voir mod-screen/README.md : HUD de pare-brise compatible)
+// Signature de la texture « masque » du HUD du pare-brise (doit correspondre à MASK_W / MASK_H de mod-hud/tools/gen_ui.py)
 constexpr UINT MASK_W = 1008, MASK_H = 16;
+// Signature de l'écran du téléphone VTC (doit correspondre à PHONE_W / PHONE_H de mod-hud/tools/gen_models.py).
+// Acceptée en taille pleine ou moitié (réduction de qualité des textures du jeu), avec 1 niveau de mip ou la chaîne complète.
+constexpr UINT PHONE_W = 512, PHONE_H = 1008;
 
 struct Config {
     std::wstring url = L"http://127.0.0.1:8080/ingame/scene.txt";
@@ -85,6 +99,15 @@ struct Config {
     bool enabled = true;
     int zoom = 100;          // échelle de la carte en % (50 à 250 ; > 100 = vue plus large)
     bool lisible = true;     // « Grande lisibilité » : bandeau et textes 2x, carte rapprochée (server/ingame.js)
+    // [vtc] : téléphone de la cabine et raccourcis
+    std::wstring phoneUrl;   // vide = <serveur de url>/ingame/phone.txt
+    std::wstring apiUrl;     // vide = <serveur de url>/api/vtc (+ /accept, /decline)
+    int phoneFps = 5;
+    bool phoneFlip = false;  // 1 = image retournée haut/bas (si l'écran du téléphone apparaît à l'envers en jeu)
+    bool hotkeys = true;
+    int acceptVk = VK_ADD, declineVk = VK_SUBTRACT;   // pavé numérique + et - (libres dans ETS2 par défaut)
+    int acceptJoy = -1, acceptBtn = 0, declineJoy = -1, declineBtn = 0;   // manette/volant (joyGetPosEx), -1 = aucun
+    bool focusOnly = true;   // raccourcis seulement quand la fenêtre du jeu est au premier plan
 };
 Config g_cfg;
 
@@ -154,6 +177,19 @@ DXGI_FORMAT g_maskFmt = DXGI_FORMAT_UNKNOWN;
 int g_maskApplied = -1;                      // état écrit dans le masque : 1 = HUD affiché, 0 = masqué, -1 = rien
 std::atomic<int> g_masks{0};                 // textures masque servies au jeu
 std::atomic<bool> g_hudShown{true};          // état voulu (serveur) ; affiché par défaut
+// Écran du téléphone VTC (sous g_gpu, sauf les atomiques)
+ID3D11Texture2D *g_phoneTex = nullptr;
+HANDLE g_phoneShared = nullptr;
+DXGI_FORMAT g_phoneFmt = DXGI_FORMAT_UNKNOWN;
+bool g_phoneMips = false;
+std::atomic<UINT> g_phoneW{0}, g_phoneH{0};  // taille de la texture téléphone servie (pleine ou moitié)
+std::vector<uint8_t> g_phonePlaceholder;
+std::atomic<int> g_phones{0};                // textures téléphone servies au jeu
+std::atomic<uint64_t> g_phoneUploads{0};
+std::atomic<int> g_vtcActions{0};            // requêtes accepter/refuser envoyées
+// Réveil des fils de travail (arrêt, nouvel écran branché, action VTC envoyée)
+std::mutex g_wakeMutex;
+std::condition_variable g_wake;
 
 using PFN_CreateTexture2D = HRESULT(STDMETHODCALLTYPE *)(ID3D11Device *, const D3D11_TEXTURE2D_DESC *, const D3D11_SUBRESOURCE_DATA *, ID3D11Texture2D **);
 void **g_slot = nullptr;
@@ -176,6 +212,28 @@ bool is_signature(const D3D11_TEXTURE2D_DESC *d, UINT W = SIG_W, UINT H = SIG_H)
 }
 
 inline bool is_mask(const D3D11_TEXTURE2D_DESC *d) { return is_signature(d, MASK_W, MASK_H); }
+
+UINT full_mips(UINT w, UINT h)
+{
+    UINT n = 1;
+    for (UINT m = std::max(w, h); m > 1; m >>= 1) n++;
+    return n;
+}
+
+// Texture de l'écran du téléphone : PHONE_W x PHONE_H ou la moitié, 1 niveau de mip ou la chaîne complète
+bool is_phone(const D3D11_TEXTURE2D_DESC *d)
+{
+    if (!d) return false;
+    for (UINT k = 0; k < 2; k++) {
+        const UINT w = PHONE_W >> k, h = PHONE_H >> k;
+        if (d->Width != w || d->Height != h) continue;
+        if (d->MipLevels != 1 && d->MipLevels != full_mips(w, h)) return false;
+        D3D11_TEXTURE2D_DESC c = *d;
+        c.MipLevels = 1;
+        return is_signature(&c, w, h);
+    }
+    return false;
+}
 
 inline bool is_rgba(DXGI_FORMAT f)
 {
@@ -211,8 +269,8 @@ bool ensure_device(ID3D11Device *game)
     release(dxgi);
     const bool sameGpu = g_ourDev && memcmp(&ad.AdapterLuid, &g_ourLuid, sizeof(LUID)) == 0;
     if (!sameGpu) {
-        release(g_ourTex); release(g_maskTex); release(g_ourCtx); release(g_ourDev);
-        g_shared = g_maskShared = nullptr;
+        release(g_ourTex); release(g_maskTex); release(g_phoneTex); release(g_ourCtx); release(g_ourDev);
+        g_shared = g_maskShared = g_phoneShared = nullptr;
         g_maskApplied = -1;
         const D3D_FEATURE_LEVEL fl[] = {D3D_FEATURE_LEVEL_11_0};
         HRESULT hr = D3D11CreateDevice(adapter, D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, fl, 1, D3D11_SDK_VERSION, &g_ourDev, nullptr, &g_ourCtx);
@@ -326,6 +384,62 @@ bool ensure_mask(ID3D11Device *game, DXGI_FORMAT fmt)
     return true;
 }
 
+// Envoie une image (BGRA ou RGBA selon g_phoneFmt, de haut en bas, g_phoneW x g_phoneH) dans la texture du téléphone.
+// Sous g_gpu.
+void upload_phone_locked(const uint8_t *px)
+{
+    if (!g_ourCtx || !g_phoneTex || !px) return;
+    g_ourCtx->UpdateSubresource(g_phoneTex, 0, nullptr, px, g_phoneW.load() * 4, 0);
+    if (g_phoneMips) {
+        ID3D11ShaderResourceView *v = nullptr;
+        if (SUCCEEDED(g_ourDev->CreateShaderResourceView(g_phoneTex, nullptr, &v))) { g_ourCtx->GenerateMips(v); v->Release(); }
+    }
+    g_ourCtx->Flush();
+    g_phoneUploads++;
+}
+
+// Prépare la texture partagée du téléphone (taille demandée par le jeu, chaîne de mips complète si possible : l'écran est
+// petit à l'image, sans mips le texte scintillerait). Sous g_gpu.
+bool ensure_phone(ID3D11Device *game, DXGI_FORMAT fmt, UINT w, UINT h)
+{
+    if (!ensure_device(game)) return false;
+    if (g_phoneTex && g_phoneFmt == fmt && g_phoneW == w && g_phoneH == h) return true;
+    release(g_phoneTex);
+    g_phoneShared = nullptr;
+    D3D11_TEXTURE2D_DESC td = {};
+    td.Width = w;
+    td.Height = h;
+    td.MipLevels = 0;
+    td.ArraySize = 1;
+    td.Format = fmt;
+    td.SampleDesc.Count = 1;
+    td.Usage = D3D11_USAGE_DEFAULT;
+    td.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+    td.MiscFlags = D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_GENERATE_MIPS;
+    HRESULT hr = g_ourDev->CreateTexture2D(&td, nullptr, &g_phoneTex);
+    g_phoneMips = SUCCEEDED(hr);
+    if (FAILED(hr)) {
+        td.MipLevels = 1;
+        td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        td.MiscFlags = D3D11_RESOURCE_MISC_SHARED;
+        hr = g_ourDev->CreateTexture2D(&td, nullptr, &g_phoneTex);
+    }
+    if (FAILED(hr)) { logf(SCS_LOG_TYPE_error, "texture du telephone impossible (0x%08lx)", (unsigned long)hr); return false; }
+    IDXGIResource *res = nullptr;
+    if (FAILED(g_phoneTex->QueryInterface(__uuidof(IDXGIResource), reinterpret_cast<void **>(&res))) || FAILED(res->GetSharedHandle(&g_phoneShared))) {
+        release(res); release(g_phoneTex);
+        g_phoneShared = nullptr;
+        logf(SCS_LOG_TYPE_error, "poignee de partage du telephone indisponible");
+        return false;
+    }
+    release(res);
+    g_phoneFmt = fmt;
+    g_phoneW = w;
+    g_phoneH = h;
+    logf(SCS_LOG_TYPE_message, "texture du telephone %ux%u %s%s prete", w, h, is_rgba(fmt) ? "RGBA" : "BGRA", g_phoneMips ? " avec mips" : "");
+    return true;
+}
+
 // Diagnostic : textures aux proportions de la signature mais refusées (réduction de qualité des textures,
 // autre format, mips ajoutés par le jeu...) : décrites dans le journal pour adapter la reconnaissance.
 std::atomic<int> g_nearLogged{0};
@@ -343,8 +457,36 @@ HRESULT STDMETHODCALLTYPE hk_CreateTexture2D(ID3D11Device *dev, const D3D11_TEXT
 {
     if (!t_inside && desc && desc->Width != desc->Height && !is_signature(desc)) log_near_signature(desc);
     if (t_inside || !g_enabled.load(std::memory_order_relaxed) || !out) return g_origCreate(dev, desc, init, out);
+    if (is_phone(desc)) {
+        // écran du téléphone VTC (mod RoadDeck HUD)
+        t_inside = true;
+        ID3D11Texture2D *opened = nullptr;
+        try {
+            std::lock_guard<std::mutex> lock(g_gpu);
+            if (ensure_phone(dev, desc->Format, desc->Width, desc->Height)) {
+                const UINT w = desc->Width, h = desc->Height;
+                if (init && init->pSysMem && init->SysMemPitch >= w * 4) {
+                    g_phonePlaceholder.resize(size_t(w) * h * 4);
+                    for (UINT y = 0; y < h; y++)
+                        memcpy(&g_phonePlaceholder[size_t(y) * w * 4], static_cast<const uint8_t *>(init->pSysMem) + size_t(y) * init->SysMemPitch, size_t(w) * 4);
+                    if (g_phoneUploads.load() == 0) upload_phone_locked(g_phonePlaceholder.data());
+                }
+                HRESULT hr = dev->OpenSharedResource(g_phoneShared, __uuidof(ID3D11Texture2D), reinterpret_cast<void **>(&opened));
+                if (FAILED(hr)) { opened = nullptr; logf(SCS_LOG_TYPE_error, "ouverture de la texture du telephone impossible (0x%08lx)", (unsigned long)hr); }
+            }
+        } catch (...) {
+            opened = nullptr;
+        }
+        t_inside = false;
+        if (!opened) return g_origCreate(dev, desc, init, out);   // repli : image d'attente du mod
+        *out = opened;
+        const int n = ++g_phones;
+        logf(SCS_LOG_TYPE_message, "telephone VTC branche (texture %ux%u, %u mip(s) demande(s), n. %d)", desc->Width, desc->Height, desc->MipLevels, n);
+        g_wake.notify_all();
+        return S_OK;
+    }
     if (is_mask(desc)) {
-        // masque du HUD du pare-brise (HUD d'accessoire compatible, facultatif)
+        // masque du HUD du pare-brise (mod RoadDeck HUD)
         t_inside = true;
         ID3D11Texture2D *opened = nullptr;
         try {
@@ -487,7 +629,35 @@ struct Http {
         WinHttpCloseHandle(req);
         return code;
     }
+    // POST p avec un corps JSON ; renvoie le code HTTP (0 = erreur réseau)
+    int post(const std::wstring &p, const std::string &json)
+    {
+        HINTERNET req = WinHttpOpenRequest(connect, L"POST", p.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, https ? WINHTTP_FLAG_SECURE : 0);
+        if (!req) return 0;
+        int code = 0;
+        static const wchar_t hdr[] = L"Content-Type: application/json\r\n";
+        if (WinHttpSendRequest(req, hdr, DWORD(-1), const_cast<char *>(json.data()), DWORD(json.size()), DWORD(json.size()), 0) &&
+            WinHttpReceiveResponse(req, nullptr)) {
+            DWORD st = 0, sz = sizeof st;
+            WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &st, &sz, WINHTTP_NO_HEADER_INDEX);
+            code = int(st);
+            char sink[512];
+            DWORD got = 0;
+            while (WinHttpReadData(req, sink, sizeof sink, &got) && got) {}
+        }
+        WinHttpCloseHandle(req);
+        return code;
+    }
 };
+
+// Racine du serveur (« http://hote:port ») d'une adresse complète
+std::wstring url_origin(const std::wstring &url)
+{
+    const size_t s = url.find(L"://");
+    if (s == std::wstring::npos) return L"http://127.0.0.1:8080";
+    const size_t p = url.find(L'/', s + 3);
+    return p == std::wstring::npos ? url : url.substr(0, p);
+}
 
 // ----------------------------------------------------------------------------------------------- rendu RDS1
 
@@ -785,12 +955,38 @@ std::string offline_scene(UINT W, UINT H, const std::wstring &url, int code)
     return buf;
 }
 
+// Écran du téléphone quand la scène VTC n'est pas disponible (portrait, mêmes couleurs que l'écran hors ligne).
+// code : 0 = serveur injoignable, 404 = serveur sans mode VTC, autre = erreur HTTP ou scène invalide
+std::string phone_offline_scene(UINT W, UINT H, int code)
+{
+    const float k = W / 512.f;
+    const char *l1 = code == 0 ? "Serveur RoadDeck injoignable" : code == 404 ? "Mode VTC indisponible" : "Sc\xc3\xa8ne VTC invalide";
+    const char *l2 = code == 0 ? "Lancez RoadDeck sur ce PC" : code == 404 ? "Mettez RoadDeck \xc3\xa0 jour" : "Nouvel essai dans 2 s";
+    char buf[2048];
+    snprintf(buf, sizeof buf,
+             "RDS1 %u %u 0\nF 0b0d10ff\n"
+             "R 1a1f27ff %.1f %.1f %.1f %.1f %.1f\n"
+             "C ff8a1eff %.1f %.1f %.1f\n"
+             "T 0b0d10ff %.1f 8 c %.1f %.1f %.1f %.1f VTC\n"
+             "T ffffffff %.1f 7 c %.1f %.1f %.1f %.1f RoadDeck VTC\n"
+             "T ff8a1eff %.1f 6 c %.1f %.1f %.1f %.1f hors ligne\n"
+             "T c9ced6ff %.1f 5 c %.1f %.1f %.1f %.1f %s\n"
+             "T 8b949eff %.1f 5 c %.1f %.1f %.1f %.1f %s\nE\n",
+             W, H,
+             W * 0.30f, H - 30 * k, W * 0.40f, 8 * k, 4 * k,          // barre d'accueil
+             W * 0.5f, H * 0.30f, 74 * k,                              // pastille
+             40 * k, 0.f, H * 0.30f - 40 * k, float(W), 80 * k,
+             46 * k, 0.f, H * 0.42f, float(W), 70 * k,
+             34 * k, 0.f, H * 0.49f, float(W), 56 * k,
+             26 * k, 16 * k, H * 0.60f, W - 32 * k, 44 * k, l1,
+             22 * k, 16 * k, H * 0.65f, W - 32 * k, 40 * k, l2);
+    return buf;
+}
+
 // ----------------------------------------------------------------------------------------------- fil de travail
 
 std::thread g_worker;
 std::atomic<bool> g_running{false};
-std::mutex g_wakeMutex;
-std::condition_variable g_wake;
 
 void worker_main()
 {
@@ -871,7 +1067,198 @@ void worker_main()
     if (SUCCEEDED(hrCo)) CoUninitialize();
 }
 
+// ----------------------------------------------------------------------------------------------- téléphone VTC
+
+std::thread g_phoneWorker, g_keyWorker;
+
+std::wstring phone_url() { return g_cfg.phoneUrl.empty() ? url_origin(g_cfg.url) + L"/ingame/phone.txt" : g_cfg.phoneUrl; }
+std::wstring api_url() { return g_cfg.apiUrl.empty() ? url_origin(g_cfg.url) + L"/api/vtc" : g_cfg.apiUrl; }
+
+// Fil du téléphone : scène portrait du serveur -> texture du téléphone, seulement quand elle change
+void phone_main()
+{
+    t_inside = true;
+    HRESULT hrCo = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    Renderer r;
+    UINT rw = 0, rh = 0;
+    bool rOk = false;
+    Http http;
+    const std::wstring url = phone_url();
+    const bool netOk = http.open(url);
+    std::string body, last;
+    std::vector<uint8_t> buf, row;
+    int lastState = -2;   // code HTTP de la dernière scène affichée (200 = scène du serveur)
+    uint64_t lastDraw = 0;
+    const int fps = std::max(1, std::min(15, g_cfg.phoneFps));
+    while (g_running) {
+        const auto t0 = std::chrono::steady_clock::now();
+        if (g_phones.load() == 0) {
+            std::unique_lock<std::mutex> lk(g_wakeMutex);
+            g_wake.wait_until(lk, t0 + std::chrono::milliseconds(250), [] { return !g_running || g_phones.load() != 0; });
+            continue;
+        }
+        const UINT w = g_phoneW.load(), h = g_phoneH.load();
+        if (!rOk || w != rw || h != rh) {
+            r.done();
+            r = Renderer();
+            rOk = r.init(w, h);
+            rw = w; rh = h;
+            last.clear();
+            lastState = -2;
+            if (!rOk) { logf(SCS_LOG_TYPE_error, "Direct2D indisponible : telephone desactive"); break; }
+        }
+        wchar_t q[48];
+        swprintf_s(q, L"?w=%u&h=%u", w, h);
+        const int code = netOk ? http.get(http.path + q, body) : 0;
+        const bool valid = code == 200 && body.compare(0, 5, "RDS1 ") == 0;
+        const uint64_t now = GetTickCount64();
+        bool drawn = false;
+        if (valid) {
+            if (body != last || lastState != 200) {   // ne réécrire que si la scène a changé
+                drawn = r.draw(body) >= 0;
+                last = body;
+                if (lastState != 200) logf(SCS_LOG_TYPE_message, "telephone VTC : scene du serveur affichee");
+                lastState = 200;
+            }
+        } else {
+            const int st = code == 200 ? 1 : code;   // 1 = réponse qui n'est pas une scène RDS1
+            if (lastState != st || now - lastDraw > 30000) {
+                if (lastState != st) logf(SCS_LOG_TYPE_warning, "telephone VTC : scene indisponible (HTTP %d) : ecran hors ligne", code);
+                drawn = r.draw(phone_offline_scene(w, h, st)) >= 0;
+                last.clear();
+                lastState = st;
+            }
+        }
+        if (drawn && r.copy_to(buf, is_rgba(g_phoneFmt))) {
+            lastDraw = now;
+            if (g_cfg.phoneFlip) {
+                const size_t pitch = size_t(w) * 4;
+                row.resize(pitch);
+                for (UINT y = 0; y < h / 2; y++) {
+                    uint8_t *a = &buf[y * pitch], *b = &buf[(h - 1 - y) * pitch];
+                    memcpy(row.data(), a, pitch); memcpy(a, b, pitch); memcpy(b, row.data(), pitch);
+                }
+            }
+            std::lock_guard<std::mutex> lock(g_gpu);
+            if (g_phoneTex && g_phoneW == w && g_phoneH == h) upload_phone_locked(buf.data());
+        }
+        const auto period = !valid ? std::chrono::milliseconds(2000) : std::chrono::milliseconds(g_paused ? 1000 : 1000 / fps);
+        std::unique_lock<std::mutex> lk(g_wakeMutex);
+        g_wake.wait_until(lk, t0 + period, [] { return !g_running; });
+    }
+    http.close();
+    r.done();
+    if (SUCCEEDED(hrCo)) CoUninitialize();
+}
+
+// Envoie POST <api>/accept ou /decline ; renvoie le code HTTP (0 = serveur injoignable)
+int vtc_action(bool accept, const char *source)
+{
+    g_vtcActions++;   // compté à l'envoi (la réponse peut tarder si le serveur est arrêté)
+    Http http;
+    const std::wstring base = api_url();
+    int code = 0;
+    if (http.open(base + (accept ? L"/accept" : L"/decline"))) {
+        char json[96];
+        snprintf(json, sizeof json, "{\"source\":\"%s\"}", source);
+        code = http.post(http.path, json);
+    }
+    http.close();
+    logf(code >= 200 && code < 300 ? SCS_LOG_TYPE_message : SCS_LOG_TYPE_warning, "VTC : %s (%s) -> HTTP %d", accept ? "accepter" : "refuser", source, code);
+    g_wake.notify_all();   // le téléphone se met à jour tout de suite
+    return code;
+}
+
+// Test hors jeu : état simulé des touches (bit 0 = accepter, bit 1 = refuser) et fenêtre au premier plan ignorée
+std::atomic<int> g_testKeys{-1};
+std::atomic<bool> g_keysFocus{true};
+
+bool game_has_focus()
+{
+    HWND fg = GetForegroundWindow();
+    DWORD pid = 0;
+    if (fg) GetWindowThreadProcessId(fg, &pid);
+    return pid == GetCurrentProcessId();
+}
+
+bool joy_down(int joy, int btn, int *err)
+{
+    if (joy < 0 || btn < 1 || btn > 32) return false;
+    JOYINFOEX ji = {};
+    ji.dwSize = sizeof ji;
+    ji.dwFlags = JOY_RETURNBUTTONS;
+    if (joyGetPosEx(UINT(joy), &ji) != JOYERR_NOERROR) { (*err)++; return false; }
+    return (ji.dwButtons >> (btn - 1)) & 1;
+}
+
+// Fil des raccourcis : lecture toutes les 20 ms, action sur front montant, jamais deux fois en moins de 400 ms
+void keys_main()
+{
+    bool prev[2] = {true, true};   // touche déjà enfoncée au démarrage : pas d'action
+    uint64_t lastFire[2] = {0, 0};
+    int joyFails = 0;
+    while (g_running) {
+        const int test = g_testKeys.load();
+        bool down[2];
+        if (test >= 0) {
+            down[0] = (test & 1) != 0;
+            down[1] = (test & 2) != 0;
+        } else {
+            // manette/volant : interrogée seulement si un bouton est réglé ; absente 50 fois de suite (1 s) -> abandon
+            bool j[2] = {false, false};
+            if (joyFails < 50 && (g_cfg.acceptJoy >= 0 || g_cfg.declineJoy >= 0)) {
+                int err = 0;
+                if (g_cfg.acceptJoy >= 0) j[0] = joy_down(g_cfg.acceptJoy, g_cfg.acceptBtn, &err);
+                if (g_cfg.declineJoy >= 0) j[1] = joy_down(g_cfg.declineJoy, g_cfg.declineBtn, &err);
+                joyFails = err ? joyFails + 1 : 0;
+                if (joyFails == 50) logf(SCS_LOG_TYPE_warning, "manette des boutons VTC introuvable : boutons ignores (clavier toujours actif)");
+            }
+            down[0] = (g_cfg.acceptVk > 0 && (GetAsyncKeyState(g_cfg.acceptVk) & 0x8000)) || j[0];
+            down[1] = (g_cfg.declineVk > 0 && (GetAsyncKeyState(g_cfg.declineVk) & 0x8000)) || j[1];
+        }
+        const uint64_t now = GetTickCount64();
+        for (int i = 0; i < 2; i++) {
+            if (down[i] && !prev[i] && now - lastFire[i] > 400 && (!g_keysFocus || game_has_focus())) {
+                lastFire[i] = now;
+                vtc_action(i == 0, test >= 0 ? "test" : "raccourci");   // requête bloquante, mais sur ce fil seulement
+            }
+            prev[i] = down[i];
+        }
+        std::unique_lock<std::mutex> lk(g_wakeMutex);
+        g_wake.wait_for(lk, std::chrono::milliseconds(20), [] { return !g_running; });
+    }
+}
+
 HMODULE g_self = nullptr;
+
+// Touche : nom (NUMPLUS, NUMMINUS, NUM0..NUM9, NUMSTAR, NUMSLASH, NUMDOT, F1..F24, INSERT, HOME, END, PAGEUP,
+// PAGEDOWN, DELETE, PAUSE, SCROLL, une lettre ou un chiffre), code virtuel (0x6B, 107), ou vide/NONE = aucune
+int parse_key(const wchar_t *s)
+{
+    std::wstring k;
+    for (; *s; s++) if (*s != L' ' && *s != L'\t') k += wchar_t(towupper(*s));
+    if (k.empty() || k == L"NONE" || k == L"0") return 0;
+    struct { const wchar_t *n; int vk; } names[] = {
+        {L"NUMPLUS", VK_ADD}, {L"NUM+", VK_ADD}, {L"NUMMINUS", VK_SUBTRACT}, {L"NUM-", VK_SUBTRACT},
+        {L"NUMSTAR", VK_MULTIPLY}, {L"NUM*", VK_MULTIPLY}, {L"NUMSLASH", VK_DIVIDE}, {L"NUM/", VK_DIVIDE},
+        {L"NUMDOT", VK_DECIMAL}, {L"NUM.", VK_DECIMAL}, {L"INSERT", VK_INSERT}, {L"HOME", VK_HOME}, {L"END", VK_END},
+        {L"PAGEUP", VK_PRIOR}, {L"PAGEDOWN", VK_NEXT}, {L"DELETE", VK_DELETE}, {L"PAUSE", VK_PAUSE}, {L"SCROLL", VK_SCROLL},
+    };
+    for (auto &n : names) if (k == n.n) return n.vk;
+    if (k.size() == 4 && k.compare(0, 3, L"NUM") == 0 && k[3] >= L'0' && k[3] <= L'9') return VK_NUMPAD0 + (k[3] - L'0');
+    if (k.size() >= 2 && k[0] == L'F' && iswdigit(k[1])) { const int n = _wtoi(k.c_str() + 1); if (n >= 1 && n <= 24) return VK_F1 + n - 1; }
+    if (k.size() == 1 && ((k[0] >= L'A' && k[0] <= L'Z') || (k[0] >= L'0' && k[0] <= L'9'))) return int(k[0]);
+    const int v = int(wcstol(k.c_str(), nullptr, 0));
+    return v > 0 && v < 256 ? v : 0;
+}
+
+// Bouton de manette « n:b » (manette n à partir de 1, bouton b à partir de 1), vide = aucun
+void parse_joy(const wchar_t *s, int &joy, int &btn)
+{
+    joy = -1; btn = 0;
+    int j = 0, b = 0;
+    if (swscanf_s(s, L"%d:%d", &j, &b) == 2 && j >= 1 && j <= 16 && b >= 1 && b <= 32) { joy = j - 1; btn = b; }
+}
 
 void load_config()
 {
@@ -886,6 +1273,24 @@ void load_config()
     g_cfg.enabled = GetPrivateProfileIntW(L"screen", L"enabled", 1, ini.c_str()) != 0;
     g_cfg.zoom = GetPrivateProfileIntW(L"screen", L"zoom", 100, ini.c_str());
     g_cfg.lisible = GetPrivateProfileIntW(L"screen", L"lisible", 1, ini.c_str()) != 0;
+    // [vtc] : téléphone de la cabine et raccourcis accepter / refuser
+    GetPrivateProfileStringW(L"vtc", L"phone_url", L"", v, 1024, ini.c_str());
+    g_cfg.phoneUrl = v;
+    GetPrivateProfileStringW(L"vtc", L"api_url", L"", v, 1024, ini.c_str());
+    g_cfg.apiUrl = v;
+    while (!g_cfg.apiUrl.empty() && g_cfg.apiUrl.back() == L'/') g_cfg.apiUrl.pop_back();
+    g_cfg.phoneFps = GetPrivateProfileIntW(L"vtc", L"phone_fps", 5, ini.c_str());
+    g_cfg.phoneFlip = GetPrivateProfileIntW(L"vtc", L"phone_flip", 0, ini.c_str()) != 0;
+    g_cfg.hotkeys = GetPrivateProfileIntW(L"vtc", L"hotkeys", 1, ini.c_str()) != 0;
+    g_cfg.focusOnly = GetPrivateProfileIntW(L"vtc", L"focus_only", 1, ini.c_str()) != 0;
+    GetPrivateProfileStringW(L"vtc", L"accept_key", L"NUMPLUS", v, 1024, ini.c_str());
+    g_cfg.acceptVk = parse_key(v);
+    GetPrivateProfileStringW(L"vtc", L"decline_key", L"NUMMINUS", v, 1024, ini.c_str());
+    g_cfg.declineVk = parse_key(v);
+    GetPrivateProfileStringW(L"vtc", L"accept_joy", L"", v, 1024, ini.c_str());
+    parse_joy(v, g_cfg.acceptJoy, g_cfg.acceptBtn);
+    GetPrivateProfileStringW(L"vtc", L"decline_joy", L"", v, 1024, ini.c_str());
+    parse_joy(v, g_cfg.declineJoy, g_cfg.declineBtn);
     PWSTR local = nullptr;
     if (g_logPath.empty() && SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local))) {
         std::wstring dir = std::wstring(local) + L"\\RoadDeck";
@@ -899,6 +1304,8 @@ void start_worker()
 {
     if (g_running.exchange(true)) return;
     g_worker = std::thread(worker_main);
+    g_phoneWorker = std::thread(phone_main);
+    if (g_cfg.hotkeys) g_keyWorker = std::thread(keys_main);
 }
 
 bool start(const char *game)
@@ -911,6 +1318,14 @@ bool start(const char *game)
     WideCharToMultiByte(CP_UTF8, 0, g_cfg.url.c_str(), -1, u, sizeof u - 1, nullptr, nullptr);
     logf(SCS_LOG_TYPE_message, "version " RDS_VERSION " (%s) : serveur %s, %d images/s, ecran %ux%u", game ? game : "?", u, g_cfg.fps, SIG_W, SIG_H);
     if (!g_cfg.enabled) { logf(SCS_LOG_TYPE_message, "desactive par roaddeck_screen.ini (enabled=0)"); return false; }
+    {
+        char pu[512] = {}, au[512] = {};
+        WideCharToMultiByte(CP_UTF8, 0, phone_url().c_str(), -1, pu, sizeof pu - 1, nullptr, nullptr);
+        WideCharToMultiByte(CP_UTF8, 0, api_url().c_str(), -1, au, sizeof au - 1, nullptr, nullptr);
+        logf(SCS_LOG_TYPE_message, "VTC : telephone %s (%d images/s max), actions %s/accept|decline, raccourcis %s (touches 0x%02x / 0x%02x, manette %d:%d / %d:%d)",
+             pu, g_cfg.phoneFps, au, g_cfg.hotkeys ? "actifs" : "desactives", g_cfg.acceptVk, g_cfg.declineVk,
+             g_cfg.acceptJoy + 1, g_cfg.acceptBtn, g_cfg.declineJoy + 1, g_cfg.declineBtn);
+    }
     if (!GetModuleHandleW(L"d3d11.dll")) {
         logf(SCS_LOG_TYPE_warning, "le jeu n'utilise pas Direct3D 11 (OpenGL ?) : ecran RoadDeck inactif");
         return false;
@@ -931,8 +1346,11 @@ void stop()
     if (g_running.exchange(false)) {
         g_wake.notify_all();
         if (g_worker.joinable()) g_worker.join();
+        if (g_phoneWorker.joinable()) g_phoneWorker.join();
+        if (g_keyWorker.joinable()) g_keyWorker.join();
     }
-    logf(SCS_LOG_TYPE_message, "arret : %d ecran(s) branche(s), %d masque(s) du HUD, %llu images envoyees", g_screens.load(), g_masks.load(), (unsigned long long)g_uploads.load());
+    logf(SCS_LOG_TYPE_message, "arret : %d ecran(s) branche(s), %d masque(s) du HUD, %llu images envoyees ; telephone : %d texture(s), %llu images, %d action(s) VTC",
+         g_screens.load(), g_masks.load(), (unsigned long long)g_uploads.load(), g_phones.load(), (unsigned long long)g_phoneUploads.load(), g_vtcActions.load());
 }
 
 SCSAPI_VOID ev_frame_end(const scs_event_t, const void *const, const scs_context_t) { flush_log(); }
@@ -974,8 +1392,9 @@ SCSAPI_VOID scs_telemetry_shutdown(void)
 extern "C" __declspec(dllexport) int rds_test_start(const wchar_t *url, int fps)
 {
     load_config();
-    if (url && *url) g_cfg.url = url;
+    if (url && *url) { g_cfg.url = url; g_cfg.phoneUrl.clear(); g_cfg.apiUrl.clear(); }   // téléphone et actions : même serveur
     if (fps > 0) g_cfg.fps = fps;
+    g_cfg.hotkeys = true;
     if (!install_hooks()) return 0;
     g_enabled = true;
     g_paused = false;
@@ -991,6 +1410,25 @@ extern "C" __declspec(dllexport) void rds_test_stop(unsigned long long *uploads,
 }
 
 extern "C" __declspec(dllexport) unsigned long long rds_test_uploads() { return g_uploads.load(); }
+
+// Téléphone VTC : images envoyées dans sa texture, textures servies
+extern "C" __declspec(dllexport) unsigned long long rds_test_phone_uploads(int *phones)
+{
+    if (phones) *phones = g_phones.load();
+    return g_phoneUploads.load();
+}
+
+// Raccourcis : état simulé des touches (bit 0 accepter, bit 1 refuser ; -1 = vrai clavier) et exigence du premier plan ;
+// renvoie le nombre d'actions VTC envoyées jusqu'ici
+extern "C" __declspec(dllexport) int rds_test_keys(int state, int requireFocus)
+{
+    if (requireFocus >= 0) g_keysFocus = requireFocus != 0;
+    g_testKeys = state;
+    return g_vtcActions.load();
+}
+
+// Action VTC directe (même requête que les raccourcis) : code HTTP
+extern "C" __declspec(dllexport) int rds_test_vtc(int accept) { return vtc_action(accept != 0, "test"); }
 
 // Rendu d'une scène RDS1 (fichier) en PNG, avec le moteur de rendu de la DLL : aperçus sans le jeu
 extern "C" __declspec(dllexport) int rds_render_file(const wchar_t *sceneFile, const wchar_t *pngOut, unsigned w, unsigned h)
@@ -1010,6 +1448,22 @@ extern "C" __declspec(dllexport) int rds_render_file(const wchar_t *sceneFile, c
     int res = -3;
     if (r.init(w, h)) {
         res = r.draw(s);
+        if (!r.save_png(pngOut)) res = -4;
+    }
+    r.done();
+    if (SUCCEEDED(co)) CoUninitialize();
+    return res;
+}
+
+// Écran hors ligne du téléphone en PNG (aperçu) : code 0 = serveur injoignable, 404 = sans mode VTC, 1 = scène invalide
+extern "C" __declspec(dllexport) int rds_render_phone_offline(const wchar_t *pngOut, unsigned w, unsigned h, int code)
+{
+    t_inside = true;
+    HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    Renderer r;
+    int res = -3;
+    if (r.init(w, h)) {
+        res = r.draw(phone_offline_scene(w, h, code));
         if (!r.save_png(pngOut)) res = -4;
     }
     r.done();

@@ -1,0 +1,72 @@
+/* RoadDeck — écran « Packs » (web/modules.js) : thème Cockpit de styles.css, rendu plat (ni ombre, ni halo, ni flou). */
+body[data-view="packs"] .view-packs { display: block; }
+.view-packs { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+#btnPacks[aria-current="page"], body[data-view="packs"] #btnPacks { color: var(--accent); background: var(--s2); border-color: var(--hair); }
+
+.pk-wrap { max-width: 1280px; margin: 0 auto; padding: 6px 2px 24px; display: grid; gap: var(--gap); }
+.pk-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: var(--gap); align-items: stretch; }
+.pk-title { padding: 6px 4px; display: flex; flex-direction: column; justify-content: center; min-width: 0; }
+.pk-title h1 { margin: 0; font-size: clamp(24px, 3vw, 32px); font-weight: 800; letter-spacing: -.03em; }
+.pk-title p { margin: 6px 0 0; color: var(--text-2); font-size: clamp(13px, 1.4vw, 15px); line-height: 1.45; max-width: 60ch; }
+.pk-title p b { color: var(--text); font-weight: 650; }
+
+.pk-install { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 14px 14px 14px 16px; border-radius: var(--r-l);
+  background: var(--s1); border: 1px solid rgba(255,138,30,.35); min-width: 0; }
+.pk-install.done { border-color: var(--hair); }
+.pk-install .pk-name { flex: 1 1 200px; }
+.pk-install .btn svg { width: 19px; height: 19px; }
+.pk-ios { flex-basis: 100%; margin: 0; padding: 12px 14px 12px 34px; border-radius: var(--r-m); background: var(--s2); border: 1px solid var(--hair);
+  color: var(--text-2); font-size: 14px; line-height: 1.7; }
+.pk-ios b { color: var(--text); }
+.pk-ios svg { width: 17px; height: 17px; vertical-align: -3px; color: var(--accent-hi); }
+
+.pk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: var(--gap); align-items: start; }
+.pk-card { display: grid; gap: 10px; padding: 16px; border-radius: var(--r-l); background: var(--s1); border: 1px solid var(--hair); min-width: 0; transition: border-color .15s, background .15s; }
+.pk-card.on { border-color: var(--hair-2); }
+.pk-card:not(.on) { background: var(--bg-2); }
+.pk-card:not(.on) .app-ico { filter: grayscale(1); opacity: .45; }
+.pk-card:not(.on) .pk-name b { color: var(--text-2); }
+.pk-head { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.pk-name { flex: 1; min-width: 0; }
+.pk-name b { display: block; font-size: 17px; font-weight: 700; letter-spacing: -.015em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pk-name small { display: block; margin-top: 2px; color: var(--text-3); font-size: 13px; font-weight: 600; }
+.pk-card.on .pk-name small { color: var(--ok); }
+.pk-card.core .pk-name small { color: var(--text-2); }
+.pk-desc { margin: 0; color: var(--text-2); font-size: 14px; line-height: 1.45; }
+.pk-note { color: var(--warn); font-size: 13px; font-weight: 600; }
+.pk-lock { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px 0 10px; border-radius: 99px; background: var(--s3); color: var(--text-2); font-size: 12.5px; font-weight: 650; white-space: nowrap; }
+.pk-lock svg { width: 15px; height: 15px; }
+.pk-card .switch { cursor: pointer; }
+.pk-card .switch:disabled { opacity: .6; }
+
+.pk-extra { display: grid; gap: 6px; padding-top: 12px; border-top: 1px solid var(--hair); min-width: 0; }
+.pk-field { display: flex; gap: 8px; min-width: 0; }
+.pk-field input, .pk-field code { flex: 1; min-width: 0; height: 48px; padding: 0 14px; border-radius: var(--r-m); background: var(--s2); border: 1px solid var(--hair-2);
+  color: var(--text); font: inherit; font-size: 15px; font-variant-numeric: tabular-nums; }
+.pk-field code { display: flex; align-items: center; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 13.5px; color: var(--text-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; -webkit-user-select: all; user-select: all; }
+.pk-field input:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+.pk-field input::placeholder { color: var(--text-3); }
+.pk-status { color: var(--text-3); font-size: 12.5px; font-weight: 600; }
+.pk-status.ok { color: var(--ok); }
+.pk-status.warn { color: var(--warn); }
+.pk-empty { padding: 40px; text-align: center; color: var(--text-3); }
+
+/* couleurs des pictogrammes propres aux packs (même famille de dégradés que .c-* dans styles.css) */
+.pk-c-discord { background: linear-gradient(160deg, #8a93ff, #4a55d8); }
+.pk-c-gold { background: linear-gradient(160deg, #ffd25a, #d99a00); }
+.pk-c-friends { background: linear-gradient(160deg, #6fd0ff, #1b84c9); }
+
+@media (max-width: 860px) { .pk-top { grid-template-columns: 1fr; } }
+@media (max-height: 460px) {
+  .pk-wrap { padding-top: 2px; }
+  .pk-title h1 { font-size: 22px; }
+  .pk-card { padding: 12px; gap: 8px; }
+  .pk-card .app-ico.big { width: 36px; height: 36px; border-radius: 10px; }
+}
+/* portrait étroit : le bouton Packs prend la place du jour de la semaine dans la barre d'état */
+@media (orientation: portrait) and (max-width: 460px) {
+  .sb-day { display: none; }
+  .sb-right { gap: 2px; }
+  #btnPacks { width: 40px; }
+}

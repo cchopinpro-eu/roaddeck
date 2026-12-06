@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- RoadDeck.exe : lanceur Windows (zone de notification + fenêtre d'accueil). voir docs/connexion.md et README.md
+       Cible .NET Framework 4.8 : présent d'office sur Windows 10 (1903+) et 11, donc un exe de quelques centaines de Ko,
+       sans runtime à installer (une publication .NET 10 self-contained ferait 60 à 150 Mo). -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <LangVersion>latest</LangVersion>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <Nullable>disable</Nullable>
+    <AssemblyName>RoadDeck</AssemblyName>
+    <RootNamespace>RoadDeck.Launcher</RootNamespace>
+    <ApplicationIcon>RoadDeck.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version>1.0.0</Version>
+    <Product>RoadDeck</Product>
+    <Company>RoadDeck</Company>
+    <Description>RoadDeck : lanceur du serveur (écran de bord pour Euro Truck Simulator 2)</Description>
+    <Copyright>GPL-3.0-or-later</Copyright>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <DebugType>none</DebugType>
+    <SatelliteResourceLanguages>fr</SatelliteResourceLanguages>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System.Web.Extensions" />
+    <EmbeddedResource Include="RoadDeck.ico" LogicalName="RoadDeck.ico" />
+  </ItemGroup>
+</Project>

@@ -14,7 +14,8 @@ mission, le carburant, une **carte complète générée à partir de votre jeu**
 > maps) and turn-by-turn GPS with French voice guidance, shown on any phone or tablet of your local network, and
 > optionally on the in-cab GPS screen. Windows 10/11 64-bit, single player only (no TruckersMP), the in-game screen
 > needs DirectX 11. Download the `RoadDeck-x.y.z-win64.zip` from the Releases page, unzip it, run `Installer.bat`,
-> then launch "RoadDeck" and scan the QR code with your phone. The UI and docs are in French; issues and pull
+> then launch "RoadDeck" (tray app with a big QR code) and scan the QR code with your phone, or open
+> `roaddeck.digi-nord.eu/go` on the same Wi-Fi. The UI and docs are in French; issues and pull
 > requests in English are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/technique.md](docs/technique.md).
 
 | Tableau de bord | Navigation | Écran GPS en jeu |
@@ -34,6 +35,8 @@ mission, le carburant, une **carte complète générée à partir de votre jeu**
 - **GPS** : itinéraire vers la livraison ou une destination choisie, annonces de manœuvres (sorties, ronds-points,
   voies), voix française de qualité (Piper, téléchargée au premier besoin) ou voix du téléphone.
 - **Écran GPS en jeu** (facultatif) : la carte RoadDeck affichée sur l'écran de navigation de la cabine.
+- **RoadDeck VTC** : mode chauffeur, des clients à prendre et à déposer (arrêt + feux de détresse), prix, note et
+  pourboire selon la conduite, défis et historique ([docs/vtc.md](docs/vtc.md)).
 - **Radio** et quelques réglages d'affichage ; mode **Démo** quand le jeu n'est pas lancé.
 
 ## Ce qu'il faut
@@ -54,13 +57,17 @@ mission, le carburant, une **carte complète générée à partir de votre jeu**
    - copie les plugins dans `<jeu>\bin\win_x64\plugins` et le mod `RoadDeck_Screen.scs` dans
      `Documents\Euro Truck Simulator 2\mod` ;
    - crée le raccourci **RoadDeck** (bureau et menu Démarrer) ;
-   - propose d'ouvrir le pare-feu (ports TCP 8080 et 8443, réseau privé seulement) et de télécharger la voix
-     française (environ 90 Mo).
-4. **Lancez RoadDeck** (raccourci). Au premier lancement, la carte est générée à partir des fichiers du jeu :
-   une à deux minutes, l'avancement s'affiche dans l'appli et sur la page **Carte et mods**.
-5. **Sur le téléphone** : scannez le QR code de la page qui s'ouvre sur le PC, ou tapez l'adresse affichée
-   (`https://<IP du PC>:8443/`). Acceptez l'avertissement du certificat (il est créé par RoadDeck sur votre PC) :
-   en HTTPS, l'écran du téléphone reste allumé. L'adresse `http://<IP du PC>:8080/` marche aussi.
+   - propose d'ouvrir le pare-feu (TCP 8080, 8443 et 80, UDP 5353 pour `roaddeck.local` ; réseau privé
+     seulement) et de télécharger la voix française (environ 90 Mo).
+4. **Lancez RoadDeck** (raccourci) : la fenêtre **RoadDeck** affiche un grand QR code, l'adresse à taper et l'état
+   (serveur, jeu détecté, plugin et mod installés, données reçues), avec les boutons *Installer dans le jeu*,
+   *Ouvrir sur ce PC*, *Redémarrer* et la case *Lancer avec Windows*. Fermer la fenêtre la range près de l'horloge :
+   RoadDeck continue de tourner (clic droit sur l'icône, *Quitter RoadDeck* pour l'arrêter). Au premier lancement,
+   la carte est générée à partir des fichiers du jeu : une à deux minutes, l'avancement s'affiche dans l'appli.
+5. **Sur le téléphone** (même Wi-Fi) : **scannez le QR code** avec l'appareil photo, ou ouvrez
+   **`roaddeck.digi-nord.eu/go`**, qui retrouve votre PC tout seul. Sur un réseau qui le permet,
+   `http://roaddeck.local` marche aussi (iPhone, iPad, Android 12 et plus). Ajoutez ensuite la page à l'écran
+   d'accueil. Détails, compatibilité et confidentialité : [docs/connexion.md](docs/connexion.md).
 6. **Dans le jeu** : au premier lancement, acceptez le message sur les « fonctions avancées du SDK ». Pour l'écran
    GPS de la cabine, activez **RoadDeck Screen** dans le gestionnaire de mods du profil.
 
@@ -71,7 +78,11 @@ Installation sans questions : `powershell -ExecutionPolicy Bypass -File install.
 
 Pour développer : Node.js 20 ou plus, et pour la carte le SDK .NET 10 ; pour les plugins, Visual Studio Build Tools
 (C++). Voir [docs/technique.md](docs/technique.md) (`start.bat`, `plugin\build.bat`, `server\tools\build-map.js`) et
-`tools/release.ps1` pour fabriquer le paquet.
+`tools/release.ps1` pour fabriquer le paquet. Le lanceur `RoadDeck.exe` (`launcher/`, C# WinForms, .NET Framework
+4.8 inclus dans Windows) se compile avec `dotnet build launcher -c Release` ; depuis les sources, il trouve le
+dossier `server` en remontant depuis son propre dossier et prend le Node.js du `PATH`. Essai à côté du serveur
+principal : `RoadDeck.exe --port 18090 --https-port 18453 --env ROADDECK_UDP_PORT=30031` (options en tête de
+`launcher/Program.cs`).
 
 ## Mods de carte
 
@@ -104,12 +115,20 @@ montre ce qui a été détecté, permet de choisir les mods à la main ou d'indi
 ## FAQ
 
 **Le téléphone n'arrive pas à se connecter.**
-Vérifiez qu'il est sur le même Wi-Fi que le PC (pas en 4G, pas sur un réseau « invité »). Relancez `Installer.bat`
-et acceptez la règle de pare-feu (depuis les sources : `firewall.bat` en administrateur). Le réseau Windows doit
-être en profil « Privé ».
+Vérifiez qu'il est sur le même Wi-Fi que le PC (pas en 4G, pas de VPN, pas sur un réseau « invité »). Dans la
+fenêtre RoadDeck, cliquez *Pare-feu* et acceptez la demande de Windows (ou relancez `Installer.bat` ; depuis les
+sources : `firewall.bat` en administrateur). Le réseau Windows doit être en profil « Privé ». La page *Aide
+détaillée à la connexion* (`http://localhost:8080/connect`) reprend les étapes en images.
+
+**Que publie le lien roaddeck.digi-nord.eu/go ?**
+Toutes les 5 minutes, RoadDeck envoie à l'API RoadDeck l'adresse **locale** du PC (`http://192.168.x.y:8080/`),
+un nom anonyme (`PC-3f2a`) et un identifiant aléatoire, gardés au plus 10 minutes en mémoire et rendus seulement
+aux appareils qui se connectent depuis la même adresse IP publique (votre box). Décochez *Lien
+roaddeck.digi-nord.eu/go* dans la fenêtre RoadDeck pour le couper.
 
 **Le navigateur dit que la connexion n'est pas privée.**
-C'est normal : le certificat HTTPS est créé par RoadDeck sur votre PC, pas par une autorité publique. Touchez
+Seulement en HTTPS, facultatif : le QR code ouvre la version HTTP, sans avertissement. Le certificat HTTPS est créé
+par RoadDeck sur votre PC, pas par une autorité publique. Touchez
 « Paramètres avancés » puis « Continuer vers le site ». Le navigateur s'en souvient.
 
 **L'appli reste en « Démo ».**
@@ -134,7 +153,7 @@ facultatif, retirés par la désinstallation.
 ## Désinstallation
 
 Lancez **`Desinstaller.bat`** (dans le dossier décompressé ou dans `%LOCALAPPDATA%\Programs\RoadDeck`). Il retire les
-plugins du jeu, le mod RoadDeck Screen, les raccourcis et les règles de pare-feu, puis demande s'il faut aussi
+plugins du jeu, le mod RoadDeck Screen, les raccourcis, le lancement avec Windows et les règles de pare-feu, puis demande s'il faut aussi
 supprimer les données (carte générée, réglages, voix téléchargée, dans `%LOCALAPPDATA%\RoadDeck`). Rien d'autre
 n'est modifié sur le PC.
 

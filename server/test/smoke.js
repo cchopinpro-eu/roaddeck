@@ -21,11 +21,19 @@ let fails = 0;
 const ok = (cond, msg) => { console.log(`${cond ? 'OK   ' : 'ECHEC'} ${msg}`); if (!cond) fails++; };
 
 (async () => {
-  for (const p of ['/', '/app.js', '/announcer.js', '/keepawake.js', '/vendor/leaflet/leaflet.js', '/vendor/leaflet/leaflet.css', '/styles.css', '/manifest.webmanifest', '/icons/icon-192.png', '/connect']) {
+  for (const p of ['/', '/app.js', '/vtc.js', '/vtc.css', '/announcer.js', '/keepawake.js', '/vendor/leaflet/leaflet.js', '/vendor/leaflet/leaflet.css', '/styles.css', '/manifest.webmanifest', '/icons/icon-192.png', '/connect']) {
     const r = await get(p);
     ok(r.status === 200, `GET ${p} -> ${r.status} (${r.type})`);
   }
   ok((await get('/../server/index.js')).status !== 200, 'traversée de répertoire refusée');
+  // RoadDeck VTC : état et scène du téléphone (lecture seule : ne change rien sur un serveur réel)
+  const vt = await get('/api/vtc');
+  let vj = null;
+  try { vj = JSON.parse(vt.body); } catch {}
+  ok(vt.status === 200 && vj && vj.t === 'vtc' && typeof vj.phase === 'string' && vj.today && Array.isArray(vj.challenges), `GET /api/vtc -> ${vt.status} (phase ${vj && vj.phase})`);
+  const ph = await get('/ingame/phone.txt?w=512&h=1008');
+  ok(ph.status === 200 && ph.body.startsWith('RDS1 512 1008') && ph.body.trim().endsWith('E'), `GET /ingame/phone.txt -> ${ph.status}, ${ph.body.length} o`);
+  ok((await get('/api/vtc/accept')).status === 405, 'GET /api/vtc/accept refusé (POST attendu)');
   // Carte Île-de-France : proxy + cache (nécessite Internet au premier appel, puis le cache disque)
   if (!process.argv.includes('--sans-carte')) {
     const v = await get('/idfmap/versions.json');
@@ -86,7 +94,7 @@ const ok = (cond, msg) => { console.log(`${cond ? 'OK   ' : 'ECHEC'} ${msg}`); i
       'nord en haut : gardé par le serveur, appliqué à la scène (/ingame/info)');
     const rs = (await post('/api/ingame/view', { reset: true, north: false })).json;
     ok(rs.zoom === null && rs.north === false && (await post('/api/ingame/view', { zoom: 'x' })).status === 400, 'recentrer : zoom automatique ; zoom invalide refusé (400)');
-    // HUD vitesse du pare-brise (HUD d'accessoire compatible, facultatif) : affiché par défaut, masqué / réaffiché en direct depuis l'appli
+    // HUD vitesse du pare-brise (mod RoadDeck HUD) : affiché par défaut, masqué / réaffiché en direct depuis l'appli
     const hud0 = await get('/ingame/hud.txt');
     const sc0 = await get('/ingame/scene.txt?w=1024&h=1012');
     ok(rs.hud === true && hud0.body === 'RDH1 1\n' && hud0.headers['x-roaddeck-hud'] === '1' && sc0.headers['x-roaddeck-hud'] === '1',

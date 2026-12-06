@@ -53,12 +53,15 @@ const MERGE_MAX_M = 120;         // ... tant que l'ensemble reste compact (sinon
 const BRANCH_PROBE_M = 45;       // direction d'une branche mesurée sur ses 45 premiers mètres
 const STRAIGHT_MAX_DEG = 20;     // continuation naturelle : écart maximal avec la direction d'arrivée
 const CLOSE_BRANCH_DEG = 25;
+const NATURAL_BEND_DEG = 35;      // continuation en courbe douce (jusqu'à 35°) ...
+const NATURAL_BEND_GAP_DEG = 50;  // ... quand les autres rues partent à plus de 50° d'elle
 const MAIN_ROAD_MAX_DEG = 30;    // voie rapide : la chaussée principale peut tourner jusqu'à 30° (mesure à 45 m)     // deux sorties plus proches que ça en angle = vrai choix (« restez à ... »)
 const THEN_M = 150;              // manœuvre suivante à moins de 150 m : « ..., puis ... »
 // Virage marqué dans un carrefour sans vrai choix (une seule sortie, ou choix « naturel » d'un carrefour fusionné) :
 // annoncé quand même au-delà de FORCED_TURN_DEG, cap mesuré sur FORCED_PROBE_M avant l'entrée et après la sortie
 // (sans déborder sur le carrefour voisin). Les courbes de route hors carrefour ne sont jamais annoncées.
 const FORCED_TURN_DEG = 45;
+const SIDE_STREET_M = 200;        // « prenez la deuxième à droite » : rues du même côté dans les 200 m qui précèdent
 const FORCED_FAST_DEG = 100;     // sur voie rapide (autoroute avant et après) : seulement les vraies épingles
 const FORCED_PROBE_M = 50;
 // Direction : ville la plus proche d'un point (à moins de CITY_RADIUS_M), cherchée jusqu'à DIR_LOOKAHEAD_M après la manœuvre
@@ -74,10 +77,17 @@ const DIR_LOOKAHEAD_M = 8000;
 const RING_MAX_PERIM_M = 650;
 const RING_MIN_R_M = 10;
 const RING_MAX_R_M = 90;
+const RING_B_MINI_R_M = 30;      // anneau B (polygonal ou ovale) : jusqu'à 30 m de rayon sans autre condition de forme
 
 function stripBom(s) { return s.charCodeAt(0) === 0xfeff ? s.slice(1) : s; }
 // Graphe généré depuis les fichiers du jeu (tools/build-map.js, data/map/<monde>/graph.bin, format RDG1)
 const { isRdg, decodeRdg } = require('./rdgraph');
+const { islandShape } = require('./roundshape');
+// îlot central minimal d'un rond-point reconnu par sa forme (ronds-points réels : 7 à 25 m ; faux : 2,5 à 4,5 m)
+const ISLAND_ROUND_MIN_M = 5;
+// Branche praticable : on doit pouvoir y rouler au moins DEAD_END_M sans demi-tour (moignons de prefab, amorces de
+// route sans suite et impasses très courtes ne sont pas des rues)
+const DEAD_END_M = 100;
 
 // --------------------------------------------------------------- tas binaire (min)
 class Heap {
@@ -270,6 +280,7 @@ class Router {
   // Directions de début/fin de chaque arête, virage interne, arêtes non routières, vitesse estimée.
   _prepare() {
     const { E, P, pStart, pCount, eFrom, eTo, eLen, eFlags, out, inn } = this;
+    this.reachCache = new Map();
     // look (type de route) et limite : facultatifs selon la source du graphe
     if (!this.eLook || this.eLook.length !== E) this.eLook = new Int32Array(E).fill(-1);
     if (!this.eLimit || this.eLimit.length !== E) this.eLimit = new Float64Array(E).fill(90);
@@ -316,7 +327,35 @@ class Router {
     for (const [id, p] of this.prefabs) {
       const n = (pfNodes.get(id) || new Set()).size;
       if (p.kind ? p.kind === 'passage' : n === 2 && !restrictedPf.has(id)) this.passPrefabs.add(id);
-      if (p.kind ? p.kind === 'roundabout' : isRoundaboutTitle(p.title)) this.roundPrefabs.add(id);
+      // un rond-point a au moins 3 branches (les raccords « …_round_joint_short » d'un giratoire en tronçons n'en sont
+      // pas : ce sont des passages)
+      if (p.kind ? p.kind === 'roundabout' : isRoundaboutTitle(p.title)) {
+        if (n >= 3) this.roundPrefabs.add(id);
+        else if (p.kind) this.passPrefabs.add(id);
+      }
+    }
+    // Rond-point reconnu par la seule forme de ses trajets (carte générée, prefab non nommé « round… ») : il faut un
+    // îlot central entouré d'un anneau parcouru dans un seul sens (server/roundshape.js). Écarte les prefabs de mod
+    // dont les trajets zigzaguent sans être un giratoire (courte route à double sens entre deux carrefours, « ovale »
+    // sous une autoroute : inv_idf_00006, annoncé « au rond-point, prenez la 3e sortie »). Même règle que build-map.js.
+    if (this.hasKinds) {
+      const paths = new Map();
+      for (let e = 0; e < E; e++) {
+        if (!(eFlags[e] & 1) || eFrom[e] < 0 || !this.roundPrefabs.has(this.ePrefab[e])) continue;
+        let a = paths.get(this.ePrefab[e]);
+        if (!a) paths.set(this.ePrefab[e], (a = []));
+        a.push(P.subarray(2 * pStart[e], 2 * (pStart[e] + pCount[e])));
+      }
+      const cache = new Map();
+      for (const id of [...this.roundPrefabs]) {
+        const p = this.prefabs.get(id);
+        if (isRoundaboutTitle(p.title)) continue;
+        const list = paths.get(id) || [];
+        const key = p.title + '|' + list.length;
+        let ok = cache.get(key);
+        if (ok === undefined) { const sh = islandShape(list); ok = !!sh.round && sh.r >= ISLAND_ROUND_MIN_M; cache.set(key, ok); }
+        if (!ok) this.roundPrefabs.delete(id);
+      }
     }
 
     // Vitesse estimée des routes : la limite du graphe vaut presque toujours 90 (valeur par défaut), on
@@ -476,8 +515,14 @@ class Router {
         pa = a;
       }
       const rm = rSum / n;
-      if (Math.abs(sweep) * DEG < 330 || Math.min(fw, bw) * DEG > 20) continue;
-      if (rm < RING_MIN_R_M || rm > RING_MAX_R_M || rMin < 0.75 * rm || rMax > 1.25 * rm || rMax > 1.36 * rMin) continue;
+      if (Math.abs(sweep) * DEG < 330 || rm < RING_MIN_R_M || rm > RING_MAX_R_M) continue;
+      // anneau bien rond (règle d'origine), ou « anneau B » : mini-giratoire fait de carrefours invisibles (polygone en
+      // zigzag) ou giratoire ovale, tourné dans le sens de circulation d'une conduite à droite (antihoraire à l'écran :
+      // balayage négatif, z vers le sud) ; un pâté de maisons à sens unique tourne souvent dans l'autre sens, et ses
+      // côtés droits sont écartés plus bas (longueur droite)
+      const round = Math.min(fw, bw) * DEG <= 20 && rMin >= 0.75 * rm && rMax <= 1.25 * rm && rMax <= 1.36 * rMin;
+      const ringB = !round && sweep < 0 && fw * DEG <= 70 && rMax <= 1.6 * rMin;
+      if (!round && !ringB) continue;
       // pas de coin (pâté de maisons à sens unique) : cap des cordes de 8 m, à 16 m d'écart, sur la boucle
       // rééchantillonnée tous les 2 m
       const rs = [];
@@ -499,7 +544,22 @@ class Router {
         while (da < -Math.PI) da += 2 * Math.PI;
         corner = Math.max(corner, Math.abs(da) * DEG);
       }
-      if (corner > 100) continue;
+      if (round && corner > 100) continue;
+      if (ringB && rm > RING_B_MINI_R_M) {
+        // ovale (stade) : pas de coin franc, et la boucle n'est droite que sur ses deux grands côtés (au plus la moitié du
+        // périmètre a un cap qui varie de moins de 6° sur 10 m) ; un pâté de maisons est droit presque partout
+        if (corner > 120) continue;
+        const m = rs.length / 2;
+        let straight = 0, tot = 0;
+        for (let i = 0; i + 10 < m; i++) {
+          let da = Math.atan2(rs[2 * i + 21] - rs[2 * i + 11], rs[2 * i + 20] - rs[2 * i + 10]) -
+            Math.atan2(rs[2 * i + 11] - rs[2 * i + 1], rs[2 * i + 10] - rs[2 * i]);
+          while (da > Math.PI) da -= 2 * Math.PI;
+          while (da < -Math.PI) da += 2 * Math.PI;
+          tot++; if (Math.abs(da) * DEG < 6) straight++;
+        }
+        if (straight > 0.5 * tot) continue;
+      }
       // au moins 3 branches (entrées ou sorties) raccordées à l'anneau
       const nodes = new Set();
       for (const f of cyc) { nodes.add(eFrom[f]); nodes.add(eTo[f]); }
@@ -513,7 +573,7 @@ class Router {
       }
       if (branches < 3) continue;
       const id = rings.length;
-      rings.push({ id, x: cx, z: cz, r: rm, ccw: sweep < 0, edges: cyc, nodes });
+      rings.push({ id, x: cx, z: cz, r: rm, ccw: sweep < 0, edges: cyc, nodes, b: ringB });
       for (const f of cyc) ringOf[f] = id;
       for (const v of nodes) ringNode[v] = id;
     }
@@ -527,6 +587,9 @@ class Router {
     // sortie d'un carrefour puis retour immédiat dans le même carrefour par son nœud de bord : demi-tour par-dessus le
     // terre-plein (y compris l'arête inverse exacte : pont ou raccord à deux nœuds d'une autoroute à double sens)
     if (pf && pe && this.ePrefab[e] === this.ePrefab[f] && this.nodeMixed && this.nodeMixed[v]) return UTURN_MEDIAN_S;
+    // carte générée : chaque trajet d'un prefab va directement d'un nœud de bord à un autre ; enchaîner deux trajets du
+    // même prefab par un nœud sans route (moignon d'une branche inutilisée) = demi-tour au bout du moignon, impossible
+    if (pf && pe && this.hasKinds && this.ePrefab[e] === this.ePrefab[f]) return UTURN_MEDIAN_S;
     const rev = eFrom[f] === v && eTo[f] === eFrom[e];
     const a1 = rev ? 180 : angleDeg(this.edx[e], this.edz[e], this.sdx[f], this.sdz[f]);
     // demi-tour en pleine autoroute / voie rapide : interdit en pratique
@@ -876,6 +939,7 @@ class Router {
       edges: legs.length,
     };
     route.maneuvers = this._maneuvers(legs, legS, route);
+    Object.defineProperty(route, 'legS', { value: legS }); // abscisse de chaque arête (numéros de route : roadnames.js)
     return route;
   }
 
@@ -965,14 +1029,57 @@ class Router {
   // droite sur BRANCH_PROBE_M mètres. Renvoie { dx, dz, fx, fz, look, lanes, cls } ou null si la branche n'est pas
   // empruntable. lanes : voies qui quittent le prefab à ce nœud (graphe généré, 0 si inconnu) ; cls : classe de la
   // première route de la branche (0 si inconnue).
-  _branchDir(node, prefab) {
-    const { out, eTo, eLen, eFlags, nx, nz } = this;
+  // Peut-on rouler au moins DEAD_END_M en partant par l'arête e (sans demi-tour, hors zones non routières) ?
+  _reach(e) {
+    let v = this.reachCache.get(e);
+    if (v !== undefined) return v;
+    const { out, eTo, eFrom, eLen, eFlags } = this;
+    const stack = [[e, eLen[e], 0]];
+    const seen = new Set();
+    v = false;
+    while (stack.length) {
+      const [f, d, depth] = stack.pop();
+      if (d >= DEAD_END_M) { v = true; break; }
+      if (seen.has(f) || depth > 40) continue;
+      seen.add(f);
+      const u = eTo[f];
+      for (let k = out.start[u]; k < out.start[u + 1]; k++) {
+        const g = out.list[k];
+        if ((eTo[g] === eFrom[f] && eFrom[g] === eTo[f]) || eFlags[g] & 8) continue;
+        // demi-tour dans un moignon (graphe généré : une courbe de prefab va directement d'un bord à l'autre ; celui
+        // d'idf-map.fr découpe les courbes en plusieurs arêtes du même prefab)
+        if (this.hasKinds && eFlags[g] & 1 && eFlags[f] & 1 && this.ePrefab[g] === this.ePrefab[f]) continue;
+        stack.push([g, d + eLen[g], depth + 1]);
+      }
+    }
+    this.reachCache.set(e, v);
+    return v;
+  }
+  // Arête par laquelle on peut quitter le carrefour au nœud node vers une rue praticable : pas le carrefour lui-même,
+  // pas une zone non routière (dépôt, parking, voie « no_vehicles »), pas un moignon ni une impasse de moins de
+  // DEAD_END_M. -1 si aucune.
+  _streetEdge(node, prefab) {
+    const { out, eFlags } = this;
     let f = -1;
     for (let k = out.start[node]; k < out.start[node + 1]; k++) {
       const e = out.list[k];
       if (this._prefabOf(e) === prefab || eFlags[e] & 8) continue;
+      if (!(eFlags[e] & 1) && this.eClass[e] === 6) continue;
+      if (!this._reach(e)) continue;
       if (f < 0 || (eFlags[f] & 1 && !(eFlags[e] & 1))) f = e; // de préférence une route
     }
+    return f;
+  }
+  // Branche d'un rond-point comptée comme sortie : une route (ou un autre carrefour) en part, même si c'est une impasse
+  // ou l'entrée d'un dépôt : le conducteur la voit et la compte. Un nœud de prefab sans aucune route (bras inutilisé)
+  // n'en est pas une.
+  _isArm(node, prefab) {
+    for (let k = this.out.start[node]; k < this.out.start[node + 1]; k++) if (this._prefabOf(this.out.list[k]) !== prefab) return true;
+    return false;
+  }
+  _branchDir(node, prefab) {
+    const { out, eTo, eLen, eFlags, nx, nz } = this;
+    const f = this._streetEdge(node, prefab);
     if (f < 0) return null;
     const look = this.eLook[f];
     let lanes = 0;
@@ -992,7 +1099,9 @@ class Router {
         const a = Math.abs(angleDeg(this.edx[e], this.edz[e], this.sdx[g], this.sdz[g]));
         if (a < bestA) { bestA = a; best = g; }
       }
-      if (best < 0 || bestA > 100) break;
+      // la route fait une épingle juste après le carrefour : on la suit quand même sur les 15 premiers mètres (sinon la
+      // direction de la branche serait mesurée sur quelques mètres seulement)
+      if (best < 0 || (bestA > 100 && acc >= 15)) break;
       e = best;
     }
     // point situé à BRANCH_PROBE_M mètres (ou au bout de ce qu'on a suivi)
@@ -1050,8 +1159,12 @@ class Router {
       gap = Math.min(...alts.map((b) => Math.abs(b.a - ac)));
       const mostAligned = alts.every((b) => Math.abs(b.a) > Math.abs(ac) + 4);
       const sameRoad = lookIn >= 0 && cb.look === lookIn && alts.every((b) => b.look !== lookIn);
-      natural = Math.abs(ac) <= STRAIGHT_MAX_DEG && mostAligned &&
-        (gap >= CLOSE_BRANCH_DEG || sameRoad || (Math.abs(ac) <= 6 && gap >= 8));
+      natural = (Math.abs(ac) <= STRAIGHT_MAX_DEG && mostAligned &&
+        (gap >= CLOSE_BRANCH_DEG || sameRoad || (Math.abs(ac) <= 6 && gap >= 8))) ||
+        // la route continue en courbe douce pendant qu'une rue part franchement de côté (T, rue adjacente) : pas un choix
+        (Math.abs(ac) <= NATURAL_BEND_DEG && alts.every((b) => Math.abs(b.a) > Math.abs(ac) + 10) && gap >= NATURAL_BEND_GAP_DEG) ||
+        // les seules autres rues repartent vers l'arrière (plus de 120°) : on ne peut pas les confondre avec la route
+        (Math.abs(ac) <= 45 && alts.every((b) => Math.abs(b.a) >= 120));
       // Sur autoroute / voie rapide (graphe généré : classe et voies connues), c'est la CHAUSSÉE PRINCIPALE qui
       // décide, pas l'angle des branches à 45 m (la bretelle de sortie s'écarte à peine au début, et c'est parfois
       // l'autoroute qui tourne pendant que la sortie file tout droit) :
@@ -1069,7 +1182,7 @@ class Router {
         else if (minor) natural = false;
       }
     }
-    return { ac, alts, gap, natural, exits, chosen, entry, prefab: U.prefab };
+    return { ac, alts, gap, natural, exits, chosen, entry, prefab: U.prefab, cb };
   }
 
   // Anneau (giratoire en morceaux) de chaque étape de l'itinéraire, -1 sinon : arêtes de l'anneau, plus les courbes de
@@ -1125,15 +1238,117 @@ class Router {
       const u = eFrom[legs[k].edge], inE = k > 0 ? legs[k - 1].edge : -1;
       for (let q = out.start[u]; q < out.start[u + 1]; q++) {
         const f = out.list[q];
-        if (ringOf[f] === U.ring || R.nodes.has(eTo[f]) || eFlags[f] & 8 || f === legs[k].edge) continue;
+        if (ringOf[f] === U.ring || R.nodes.has(eTo[f]) || f === legs[k].edge) continue;
         if (inE >= 0 && eFrom[f] === eTo[inE] && eTo[f] === eFrom[inE]) continue;
-        if (eFlags[f] & 1 && !this._branchDir(eTo[f], this.ePrefab[f])) continue; // branche non empruntable
+        if (eFlags[f] & 1 && !this._isArm(eTo[f], this.ePrefab[f])) continue; // bras de prefab sans route
         addExit(f, false);
       }
     }
     addExit(exitEdge, true);
     const n = groups.findIndex((g) => g[2]);
     return { exit: n + 1, count: groups.length };
+  }
+
+  // Centre d'un rond-point prefab : moyenne des points de ses trajets (au milieu de l'anneau, contrairement à la
+  // moyenne des nœuds de bord, décalée du côté des branches pour un rond-point en T)
+  _roundCenter(prefab) {
+    const key = 'r:' + prefab;
+    let c = this.prefabCenter.get(key);
+    if (c) return c;
+    let sx = 0, sz = 0, n = 0;
+    for (let e = 0; e < this.E; e++) {
+      if (this.ePrefab[e] !== prefab || !(this.eFlags[e] & 1) || this.eFrom[e] < 0) continue;
+      for (let j = this.pStart[e]; j < this.pStart[e] + this.pCount[e]; j++) { sx += this.P[2 * j]; sz += this.P[2 * j + 1]; n++; }
+    }
+    c = n ? { x: sx / n, z: sz / n } : this._center(prefab);
+    this.prefabCenter.set(key, c);
+    return c;
+  }
+
+  // Numéro de la sortie prise sur un rond-point prefab (décision d de _decision, étapes d.legs de l'itinéraire) :
+  // sorties praticables (rue qu'on peut emprunter, pas un moignon ni un parking) rangées dans le sens de circulation à
+  // partir de l'entrée ; plusieurs voies vers la même route (moins de 12 m) = une sortie ; demi-tour (ressortir par la
+  // branche d'arrivée) = dernière sortie. Sens de circulation : celui du trajet emprunté autour du centre (cartes à
+  // conduite à gauche comprises). Renvoie { exit, count }.
+  _roundExit(d, legs) {
+    const { nx, nz, P, pStart, pCount } = this;
+    const c = this._roundCenter(d.prefab);
+    const ang = (x, z) => Math.atan2(z - c.z, x - c.x);
+    let sweep = 0;
+    if (d.legs) for (let k = d.legs[0]; k <= d.legs[1]; k++) {
+      const e = legs[k].edge;
+      let pa = null;
+      for (let j = pStart[e]; j < pStart[e] + pCount[e]; j++) {
+        const a = ang(P[2 * j], P[2 * j + 1]);
+        if (pa !== null) { let da = a - pa; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI; sweep += da; }
+        pa = a;
+      }
+    }
+    // z vers le sud : sens antihoraire à l'écran = angle décroissant (conduite à droite) ; à défaut de mesure. Le
+    // graphe d'idf-map.fr n'a que des segments droits entre nœuds (ils coupent l'îlot) : conduite à droite d'office.
+    const dirS = this.hasKinds && sweep > 0.05 ? 1 : -1;
+    const a0 = ang(nx[d.entry], nz[d.entry]);
+    const pos = (v) => { let da = (ang(nx[v], nz[v]) - a0) * dirS; while (da <= 0.15) da += 2 * Math.PI; return da; };
+    const list = [];
+    for (const x of d.exits) {
+      if (x.node === d.chosen) continue;
+      if (Math.hypot(nx[x.node] - nx[d.entry], nz[x.node] - nz[d.entry]) < 12) continue; // branche d'arrivée
+      if (!this._isArm(x.node, d.prefab)) continue;
+      list.push({ node: x.node, k: pos(x.node) });
+    }
+    list.push({ node: d.chosen, k: d.chosen === d.entry || Math.hypot(nx[d.chosen] - nx[d.entry], nz[d.chosen] - nz[d.entry]) < 12 ? 2 * Math.PI : pos(d.chosen), chosen: true });
+    list.sort((p, q) => p.k - q.k);
+    const groups = [];
+    for (const x of list) {
+      const g = groups.find((q) => Math.hypot(nx[q.node] - nx[x.node], nz[q.node] - nz[x.node]) < 12);
+      if (g) { if (x.chosen) g.chosen = true; } else groups.push({ ...x });
+    }
+    return { exit: groups.findIndex((q) => q.chosen) + 1, count: groups.length };
+  }
+
+  // Rues praticables du côté side (1 droite, -1 gauche) dans les carrefours traversés sans manœuvre juste avant la
+  // manœuvre (SIDE_STREET_M), depuis la manœuvre précédente : abscisses (m) le long de l'itinéraire, dans l'ordre.
+  _sideStreets(legs, legS, route, juncs, ji, side, sIn, lastS) {
+    const list = [];
+    for (let k = ji - 1; k >= 0; k--) {
+      const Q = juncs[k];
+      if (Q.ring || Q.s1 < sIn - SIDE_STREET_M || Q.s0 <= lastS + 1 || Q.s0 < 20) break; // départ dans ce carrefour
+      let has = false;
+      for (const U of Q.parts) {
+        if (this.restrictedPrefabs.has(U.prefab)) continue;
+        const d = this._decision(legs, legS, U, route);
+        // une rue qui repart nettement vers l'arrière (plus de 120°) n'est pas comptée par le conducteur
+        if (d && d.alts.some((b) => Math.sign(b.a) === side && Math.abs(b.a) >= 30 && Math.abs(b.a) <= 120)) has = true;
+      }
+      if (has) list.unshift(Math.round(Q.s0 * 10) / 10);
+    }
+    return list;
+  }
+
+  // Voies conseillées à l'approche d'un carrefour (décision d de _decision, groupe J) : les voies d'arrivée sont
+  // réparties de gauche à droite entre les branches rangées par angle, chacune selon son nombre de voies (une branche
+  // sans nombre connu : une voie). Plus de voies d'arrivée que de voies au départ : le surplus va à la branche la plus
+  // droite (tout droit) ; moins : les voies sont partagées à la frontière. Renvoie { n, use: [booléens de gauche à
+  // droite], src: 'estimation' } ou null (moins de 2 voies, ou nombre inconnu).
+  _laneHint(d, legs, J) {
+    const U = J.parts.find((q) => q.prefab === d.prefab);
+    if (!U || !d.cb) return null;
+    let n = this.eLanesS[legs[U.i0].edge];
+    if (!n) for (let k = U.i0 - 1; k >= 0; k--) { const e = legs[k].edge; if (!(this.eFlags[e] & 1)) { n = this.eLanesE[e] || this.eLanesS[e]; break; } }
+    if (!n || n < 2 || n > 8) return null;
+    const br = [...d.alts, d.cb].filter((b) => Math.abs(b.a) <= 150).sort((a, b) => a.a - b.a);
+    const k = br.map((b) => Math.max(1, Math.min(n, b.lanes || 1)));
+    let total = k.reduce((a, b) => a + b, 0);
+    if (total < n) { let i0 = 0; br.forEach((b, i) => { if (Math.abs(b.a) < Math.abs(br[i0].a)) i0 = i; }); k[i0] += n - total; total = n; }
+    const ci = br.indexOf(d.cb);
+    let a = 0;
+    for (let i = 0; i < ci; i++) a += k[i];
+    const lo = Math.floor((a * n) / total), hi = Math.ceil(((a + k[ci]) * n) / total);
+    const use = [];
+    for (let j = 0; j < n; j++) use.push(j >= lo && j < hi);
+    // cap (°, + à droite) de la branche desservie par chaque voie (flèches de voies : web/gpspro.js)
+    const ang = use.map((u, j) => { if (u) return Math.round(d.cb.a); let a = 0, b = 0; const mid = ((j + 0.5) * total) / n; while (b < k.length - 1 && a + k[b] <= mid) a += k[b++]; return Math.round(br[b].a); });
+    return { n, use, src: 'estimation', ang };
   }
 
   _maneuvers(legs, legS, route) {
@@ -1188,7 +1403,7 @@ class Router {
         const dout = dirBetween(pts, cum, sOut, Math.min(length, sOut + 30));
         const ang = angleDeg(din[0], din[1], dout[0], dout[1]);
         const [mx, mz] = pointAt(pts, cum, sIn);
-        const m = { s: Math.round(sIn * 10) / 10, x: Math.round(mx * 10) / 10, z: Math.round(mz * 10) / 10, angle: Math.round(ang), type: 'roundabout', exit: ex.exit };
+        const m = { s: Math.round(sIn * 10) / 10, x: Math.round(mx * 10) / 10, z: Math.round(mz * 10) / 10, angle: Math.round(ang), type: 'roundabout', exit: ex.exit, exits: ex.count };
         m.text = maneuverText(m);
         m.short = maneuverShort(m);
         const pfs = [];
@@ -1209,12 +1424,24 @@ class Router {
 
       // Décision par carrefour du groupe (un rond-point est prioritaire)
       const ordered = [...parts.filter((U) => isRoundPf(U.prefab)), ...parts.filter((U) => !isRoundPf(U.prefab))];
-      let dec = null, roundDec = null;
+      let dec = null, roundDec = null, bayonet = false;
       for (const U of ordered) {
         const d = this._decision(legs, legS, U, route);
-        if (!d || !d.alts.length) continue;
-        if (isRoundPf(U.prefab) && !roundDec) roundDec = d;
+        if (!d) continue;
+        if (d.alts.length && !d.natural && Math.abs(d.ac) >= 60) bayonet = true;
+        // un rond-point traversé est toujours annoncé « au rond-point, prenez la Ne sortie », même s'il n'offre aucune
+        // autre sortie praticable (sinon : « tournez à gauche » au milieu d'un rond-point)
+        if (isRoundPf(U.prefab) && !roundDec) { roundDec = d; d.legs = [U.i0, U.i1]; }
+        if (!d.alts.length) continue;
         if (!d.natural && !dec) dec = d;
+      }
+      // Carrefours rapprochés qui se compensent (à droite puis à gauche : baïonnette, rue décalée) : vu de loin on va
+      // tout droit, mais chaque carrefour est un vrai virage avec choix. On les reprend un par un (« tournez à droite,
+      // puis tournez à gauche ») au lieu de n'en rien dire.
+      if (bayonet && !roundDec && J.parts.length > 1 && Math.abs(ang) < 35) {
+        juncs.splice(ji, 1, ...J.parts.map((U) => ({ parts: [U], s0: U.s0, s1: U.s1, ring: false })));
+        ji--;
+        continue;
       }
       // Rond-point : nature du prefab (graphe généré : forme de ses trajets ; graphe d'idf-map.fr : titre).
       // La forme de la TRAJECTOIRE ne sert plus que sur le graphe d'idf-map.fr, qui n'a pas la nature des prefabs : elle
@@ -1237,7 +1464,18 @@ class Router {
         if (sIn - sA < 8 || sB - sOut < 8) continue;
         const a = dirBetween(pts, cum, sA, sIn), b = dirBetween(pts, cum, sOut, sB);
         const w = angleDeg(a[0], a[1], b[0], b[1]);
-        if (Math.abs(w) < (fastCtx ? FORCED_FAST_DEG : FORCED_TURN_DEG)) continue;
+        // voie rapide : seuil d'épingle pour les éléments d'autoroute (fourches, bretelles, raccords) ; un vrai
+        // croisement (cross_temp) qui fait tourner à angle droit reste annoncé
+        const rampLike = J.parts.every((U) => !/cross_temp|_x_/.test((this.prefabs.get(U.prefab) || {}).title || ''));
+        if (Math.abs(w) < (fastCtx && rampLike ? FORCED_FAST_DEG : FORCED_TURN_DEG)) continue;
+        // raccord de voies (joint) sans autre sortie : c'est la route qui tourne, pas un carrefour
+        if (J.parts.every((U) => /joint/.test((this.prefabs.get(U.prefab) || {}).title || ''))) continue;
+        // carrefour dont les autres bras ne mènent à aucune route (bras inutilisés d'un T) : vu du volant, c'est un
+        // virage de la route ; annoncé seulement si c'est une épingle
+        if (Math.abs(w) < FORCED_FAST_DEG && this.hasKinds && J.parts.every((U) => {
+          const entry = this.eFrom[legs[U.i0].edge], chosen = this.eTo[legs[U.i1].edge];
+          return this._exits(entry, U.prefab).every((x) => x.node === chosen || x.node === entry || !this._isArm(x.node, U.prefab));
+        })) continue;
         // ... et le virage doit avoir lieu dans le carrefour lui-même (cap juste avant / juste après), pas
         // dans la courbe de la route qui suit ou qui précède (bretelle en boucle d'un échangeur)
         const a2 = dirBetween(pts, cum, Math.max(sA, sIn - 15), sIn), b2 = dirBetween(pts, cum, sOut, Math.min(sB, sOut + 15));
@@ -1254,34 +1492,10 @@ class Router {
         m.forced = true;
       } else
       if (isRound) {
-        const exitsInfo = rdec;
-        // numéro de sortie : sorties rangées dans l'ordre de passage (sens antihoraire vu de dessus)
-        const c = this._center(exitsInfo.prefab);
-        const ex = this.nx[exitsInfo.entry], ez = this.nz[exitsInfo.entry];
-        const a0 = Math.atan2(ez - c.z, ex - c.x);
-        const ccw = (x, z) => {
-          let d = a0 - Math.atan2(z - c.z, x - c.x); // z vers le sud : antihoraire à l'écran = angle décroissant
-          while (d <= 0.15) d += 2 * Math.PI;
-          return d;
-        };
-        const usable = new Set([exitsInfo.chosen]);
-        for (const x of exitsInfo.exits) if (this._branchDir(x.node, exitsInfo.prefab)) usable.add(x.node);
-        const list = exitsInfo.exits
-          .filter((x) => usable.has(x.node))
-          .map((x) => ({ node: x.node, k: ccw(x.x, x.z) }))
-          .filter((x) => x.node === exitsInfo.chosen || (x.k < 2 * Math.PI - 0.35 && Math.hypot(this.nx[x.node] - ex, this.nz[x.node] - ez) > 12)) // sans le demi-tour vers l'entrée
-          .sort((p, q) => p.k - q.k);
-        const groups = []; // plusieurs voies vers la même branche : on regroupe les sorties à moins de 12 m
-        for (const x of list) {
-          const pos = [this.nx[x.node], this.nz[x.node]];
-          const gidx = groups.findIndex((gp) => Math.hypot(gp[0] - pos[0], gp[1] - pos[1]) < 12);
-          if (gidx < 0) groups.push(pos.concat([x.node]));
-          else groups[gidx].push(x.node);
-        }
-        const n = groups.findIndex((gp) => gp.slice(2).includes(exitsInfo.chosen));
+        const ex = this._roundExit(rdec, legs);
         m.type = 'roundabout';
-        m.exit = n >= 0 ? n + 1 : 0;
-        if (Math.abs(ang) > 160) m.exit = Math.max(m.exit, groups.length);
+        m.exit = ex.exit;
+        m.exits = ex.count;
       } else {
         const A = Math.abs(ang), side = ang > 0 ? 'right' : 'left';
         if (A > 160) m.type = 'uturn';
@@ -1291,17 +1505,32 @@ class Router {
         else {
           // vrai choix entre branches presque parallèles : « restez à gauche / à droite »
           const close = dec.alts.filter((o) => Math.abs(o.a - dec.ac) < CLOSE_BRANCH_DEG + 10);
-          const ref = close.length ? close : dec.alts;
+          // pas de branche proche : seules comptent celles qui partent vers l'avant (une rue qui repart en arrière ne
+          // justifie pas « serrez à droite » sur une route qui file tout droit)
+          const ref = close.length ? close : dec.alts.filter((o) => Math.abs(o.a) < 90);
+          if (!ref.length) continue;
           const allRight = ref.every((o) => o.a > dec.ac), allLeft = ref.every((o) => o.a < dec.ac);
           if (allRight) m.type = 'keep-left';
           else if (allLeft) m.type = 'keep-right';
           else continue; // branche du milieu : tout droit
         }
       }
+      // sortie de voie rapide (autoroute ou voie rapide avant, route ordinaire après) : « prenez la sortie »
+      if (/^(keep|slight)-/.test(m.type) && fastCls(roadCls(J.parts[0].i0 - 1, -1)) && !fastCls(roadCls(J.parts[J.parts.length - 1].i1 + 1, 1))) m.ramp = true;
+      // voies conseillées (estimation d'après le nombre de voies de chaque branche)
+      if (dec && !isRound) { const ln = this._laneHint(dec, legs, J); if (ln) m.lanes = ln; }
+      // rues praticables du même côté juste avant (« prenez la deuxième à droite »)
+      if (!isRound && (m.type === 'left' || m.type === 'right')) {
+        const side = this._sideStreets(legs, legS, route, juncs, ji, m.type === 'right' ? 1 : -1, sIn, mans.length ? mans[mans.length - 1].s : -1);
+        if (side.length) {
+          m.side = side;
+          if (side.length <= 2 && sIn - side[0] <= SIDE_STREET_M) m.nth = side.length + 1;
+        }
+      }
       m.text = maneuverText(m);
       m.short = maneuverShort(m);
       // informations de diagnostic (non envoyées à l'appli : propriété non énumérable)
-      Object.defineProperty(m, 'dbg', { value: { prefabs: J.parts.map((U) => U.prefab), i0: J.parts[0].i0, i1: J.parts[J.parts.length - 1].i1, sIn, sOut, ang, alts: dec ? dec.alts.length : 0, shape: isRound && !roundDec } });
+      Object.defineProperty(m, 'dbg', { value: { prefabs: J.parts.map((U) => U.prefab), i0: J.parts[0].i0, i1: J.parts[J.parts.length - 1].i1, sIn, sOut, ang, alts: dec ? dec.alts.length : 0, shape: isRound && !roundDec, dec } });
       mans.push(m);
     }
     const end = pointAt(pts, cum, length);
@@ -1391,39 +1620,48 @@ class Router {
 }
 
 const ORD = (n) => (n === 1 ? '1re' : `${n}e`);
-// Consigne complète (voix) : « Dans 300 mètres, prenez légèrement à droite, direction ... »
+// ordinaux en toutes lettres pour la voix (« prenez la deuxième sortie »)
+const ORD_WORDS = ['', 'première', 'deuxième', 'troisième', 'quatrième', 'cinquième', 'sixième', 'septième', 'huitième', 'neuvième', 'dixième'];
+const ordWord = (n) => ORD_WORDS[n] || `${n}e`;
+// Consigne complète (voix) : « Dans 300 mètres, prenez légèrement à droite, direction ... ». Ordinaux en lettres.
+// « Prenez la deuxième à droite » (m.nth) est calculée au moment de parler par web/announcer.js (selon les rues déjà
+// passées) : le texte fixe reste « Tournez à droite ».
 function maneuverText(m) {
   switch (m.type) {
     case 'left': return 'Tournez à gauche';
     case 'right': return 'Tournez à droite';
-    case 'slight-left': return 'Prenez légèrement à gauche';
-    case 'slight-right': return 'Prenez légèrement à droite';
+    case 'slight-left': return m.ramp ? 'Prenez la sortie à gauche' : 'Prenez légèrement à gauche';
+    case 'slight-right': return m.ramp ? 'Prenez la sortie à droite' : 'Prenez légèrement à droite';
     case 'sharp-left': return 'Tournez franchement à gauche';
     case 'sharp-right': return 'Tournez franchement à droite';
-    case 'keep-left': return 'Restez à gauche';
-    case 'keep-right': return 'Restez à droite';
+    case 'keep-left': return m.ramp ? 'Prenez la sortie à gauche' : 'Serrez à gauche';
+    case 'keep-right': return m.ramp ? 'Prenez la sortie à droite' : 'Serrez à droite';
     case 'uturn': return 'Faites demi-tour';
-    case 'roundabout': return m.exit ? `Au rond-point, prenez la ${ORD(m.exit)} sortie` : 'Au rond-point, continuez';
+    case 'roundabout':
+      if (!m.exit) return 'Au rond-point, continuez';
+      // dernière sortie qui ramène en arrière : demi-tour par le rond-point
+      if (m.exits >= 2 && m.exit === m.exits && Math.abs(m.angle) > 150) return `Au rond-point, prenez la ${ordWord(m.exit)} sortie pour faire demi-tour`;
+      return `Au rond-point, prenez la ${ordWord(m.exit)} sortie`;
     case 'arrive': return 'Vous êtes arrivé à destination';
-    default: return 'Continuez';
+    default: return 'Continuez tout droit';
   }
 }
-// Consigne courte (bandeau)
+// Consigne courte (bandeau) : chiffres permis (« 2e sortie »)
 function maneuverShort(m) {
   switch (m.type) {
     case 'left': return 'Tournez à gauche';
     case 'right': return 'Tournez à droite';
-    case 'slight-left': return 'Légèrement à gauche';
-    case 'slight-right': return 'Légèrement à droite';
+    case 'slight-left': return m.ramp ? 'Sortie à gauche' : 'Légèrement à gauche';
+    case 'slight-right': return m.ramp ? 'Sortie à droite' : 'Légèrement à droite';
     case 'sharp-left': return 'Franchement à gauche';
     case 'sharp-right': return 'Franchement à droite';
-    case 'keep-left': return 'Restez à gauche';
-    case 'keep-right': return 'Restez à droite';
+    case 'keep-left': return m.ramp ? 'Sortie à gauche' : 'Serrez à gauche';
+    case 'keep-right': return m.ramp ? 'Sortie à droite' : 'Serrez à droite';
     case 'uturn': return 'Demi-tour';
     case 'roundabout': return m.exit ? `Rond-point, ${ORD(m.exit)} sortie` : 'Rond-point';
     case 'arrive': return 'Destination';
-    default: return 'Continuez';
+    default: return 'Tout droit';
   }
 }
 
-module.exports = { Router, maneuverText, maneuverShort, pointAt, angleDeg, headingVec };
+module.exports = { Router, maneuverText, maneuverShort, ordWord, pointAt, angleDeg, headingVec };

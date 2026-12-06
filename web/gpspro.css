@@ -1,0 +1,85 @@
+/* RoadDeck — pack « GPS de pro » (web/gpspro.js). Rendu plat : ni ombre, ni halo, ni flou. Lisible de loin (tablette
+   posée dans la cabine) : grands pictogrammes, fort contraste. */
+
+/* ---- panneau de direction (cartouche) sous la manœuvre */
+.gp-sign { padding: 8px clamp(12px, 1.6vw, 18px) 10px; background: var(--guide-2, #085a3c); border-top: 1px solid rgba(255,255,255,.08); }
+.gp-sign.hidden, .gp-lanes.hidden, .gp-road.hidden { display: none; }
+.gps-banner.gp-has-sign .gb-dir { display: none; }
+.gp-plate { display: flex; align-items: center; gap: 12px; min-height: 50px; padding: 6px 14px; border-radius: 8px; border: 3px solid #fff; font-size: clamp(20px, 2.4vw, 27px); font-weight: 750; letter-spacing: -.01em; min-width: 0; }
+.gp-plate b { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 750; }
+.gp-plate.gp-blue { background: #2554a8; color: #fff; }
+.gp-plate.gp-green { background: #1f7a45; color: #fff; }
+.gp-plate.gp-white { background: #f4f6f8; color: #11151a; border-color: #11151a; }
+.gp-exit { flex: none; font-size: .62em; font-weight: 750; padding: 3px 9px; border-radius: 5px; background: rgba(255,255,255,.16); }
+.gp-white .gp-exit { background: rgba(0,0,0,.09); }
+.gp-side-l { flex-direction: row-reverse; }
+.gp-side-l b { text-align: right; }
+
+/* numéros de route : rouge (A, N, E), jaune (D), gris (autres) */
+.gp-ref { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 2.6em; padding: 2px 8px; border-radius: 5px; font-weight: 800; font-size: .82em; line-height: 1.25; letter-spacing: 0; }
+.gp-ref-an { background: #d0202e; color: #fff; }
+.gp-ref-d { background: #ffd60a; color: #11151a; }
+.gp-ref-o { background: #e8ebef; color: #11151a; }
+.gp-plate .gp-ref { border: 2px solid #fff; }
+
+/* ---- flèches de voies : voies à prendre en blanc vif, les autres en gris */
+.gp-lanes { display: flex; justify-content: center; align-items: stretch; gap: 0; padding: 6px 12px; background: #11161a; border-top: 1px solid rgba(255,255,255,.08); }
+.gp-lane { flex: 0 1 64px; min-width: 34px; height: clamp(46px, 6vw, 60px); display: grid; place-items: center; color: #59616c; position: relative; }
+.gp-lane + .gp-lane::before { content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; border-left: 3px dashed rgba(255,255,255,.28); }
+.gp-lane svg { height: 100%; width: auto; }
+.gp-lane.on { color: #fff; }
+.gp-lane.on svg { stroke: none; }
+.gps-banner.off .gp-lanes, .gps-banner.off .gp-sign { display: none; }
+
+/* ---- route actuelle, en bas de la carte */
+.gp-road { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 3; display: inline-flex; align-items: center; gap: 10px; max-width: calc(100% - 220px);
+  padding: 7px 16px 7px 8px; border-radius: 99px; background: var(--glass, rgba(20,23,27,.97)); border: 1px solid var(--hair-2, rgba(255,255,255,.12)); font-size: clamp(15px, 1.7vw, 19px); font-weight: 650; color: var(--text, #f4f6f8); white-space: nowrap; }
+.gp-road b { padding-left: 8px; font-weight: 700; }
+.gp-road span { color: var(--text-2, #a4acb7); overflow: hidden; text-overflow: ellipsis; }
+.gp-road .gp-ref { font-size: .95em; }
+body.gps-on .gps-status:not(.hidden) ~ .gp-road { bottom: 62px; }
+
+/* ---- feuille Destination : recherche, raccourcis, favoris, récents */
+html:not(.gp-on) .gp-sec { display: none; }
+html.gp-on .gp-oldfav { display: none; }
+.gp-search { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 0 8px 0 16px; border-radius: 16px; background: var(--s2, #1b1f24); border: 1px solid var(--hair-2, rgba(255,255,255,.12)); color: var(--text-2, #a4acb7); }
+.gp-search:focus-within { border-color: var(--accent, #ff8a1e); }
+.gp-search > svg { flex: none; width: 22px; height: 22px; }
+.gp-search input { flex: 1; min-width: 0; height: 52px; border: 0; outline: 0; background: transparent; color: var(--text, #f4f6f8); font: inherit; font-size: 18px; font-weight: 600; }
+.gp-search input::placeholder { color: var(--text-3, #6b7380); font-weight: 500; }
+.gp-search input::-webkit-search-cancel-button { display: none; }
+.gp-clear { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border: 0; border-radius: 12px; background: var(--s3, #252a31); color: var(--text-2, #a4acb7); }
+.gp-clear.hidden { display: none; }
+.gp-clear svg { width: 18px; height: 18px; }
+.gp-list.hidden { display: none; }
+.gp-row { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 8px; min-height: 60px; }
+.gp-row + .gp-row { border-top: 1px solid var(--hair, rgba(255,255,255,.07)); }
+.gp-go, .gp-q { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 4px 6px; text-align: left; background: transparent; border: 0; color: inherit; font: inherit; }
+.gp-ico { flex: none; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--s3, #252a31); color: var(--text-2, #a4acb7); }
+.gp-ico svg { width: 20px; height: 20px; }
+.gp-txt { min-width: 0; flex: 1; }
+.gp-txt b { display: block; font-weight: 650; font-size: 16.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gp-txt small { display: block; margin-top: 2px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gp-row .btn.icon { background: transparent; border-color: transparent; color: var(--text-3, #6b7380); }
+.gp-row .gp-star { color: #ffa64a; }
+.gp-empty { color: var(--text-3, #6b7380); font-size: 14px; line-height: 1.4; padding: 14px 16px; }
+.gp-quick { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.gp-q { position: relative; padding: 8px 10px; border-radius: 16px; background: var(--s2, #1b1f24); border: 1px solid var(--hair, rgba(255,255,255,.07)); min-height: 62px; }
+.gp-q .gp-ico { background: rgba(255,138,30,.15); color: #ffa64a; }
+.gp-q.unset .gp-ico { background: var(--s3, #252a31); color: var(--text-3, #6b7380); }
+.gp-q.unset small { color: var(--text-3, #6b7380); }
+.gp-x { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 9px; color: var(--text-3, #6b7380); }
+.gp-x svg { width: 16px; height: 16px; }
+.gp-lbl-row { display: flex; align-items: center; justify-content: space-between; }
+.gp-link { background: transparent; border: 0; color: var(--text-3, #6b7380); font: inherit; font-size: 12.5px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; padding: 4px; }
+
+/* mode compact (overlay en jeu /?embed=nav) */
+body.embed .gp-road, body.embed .gp-sec { display: none; }
+body.embed .gp-plate { min-height: 0; padding: 2px 10px; font-size: clamp(12px, 4.6vh, 20px); border-width: 2px; }
+body.embed .gp-sign { padding: 4px 10px; }
+body.embed .gp-lane { height: clamp(24px, 10vh, 44px); }
+body.embed .gp-lanes { padding: 3px 8px; }
+
+@media (max-width: 700px) {
+  .gp-road { max-width: calc(100% - 24px); bottom: 64px; }
+}

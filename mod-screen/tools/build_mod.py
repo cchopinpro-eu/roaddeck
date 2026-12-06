@@ -14,7 +14,7 @@ Sorties (dossier build/) :
     workshop/                    même mod au format Steam Workshop (versions.sii + universal/)
     preview_*.png                aperçus de l'image d'attente telle que les écrans GPS la cadrent
 
-Usage : python build_mod.py <dossier_build> [--version 1.1.0]
+Usage : python build_mod.py <dossier_build> [--version 1.0.0]
 """
 import argparse
 import os
@@ -220,7 +220,7 @@ def validate(src, scs):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("build")
-    ap.add_argument("--version", default="1.1.0")
+    ap.add_argument("--version", default="1.0.0")
     a = ap.parse_args()
     build = os.path.abspath(a.build)
     src = os.path.join(build, "mod_src")
