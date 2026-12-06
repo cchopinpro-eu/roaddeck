@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RoadDeck : GPS et écran de bord pour Euro Truck Simulator 2</title>
-<meta name="description" content="RoadDeck affiche la carte de votre jeu, un GPS à guidage vocal en français et le tableau de bord de votre camion sur votre téléphone, votre tablette et l’écran GPS de la cabine. Gratuit et libre (GPL-3.0), pour Windows.">
+<meta name="description" content="RoadDeck affiche la carte de votre jeu, un GPS à guidage vocal en français et le tableau de bord de votre camion sur votre téléphone, votre tablette et l’écran GPS de la cabine. Version 1.2 : nouvelle carte jour et nuit, guidage refait, mode VTC 2 et packs activables. Gratuit et libre (GPL-3.0), pour Windows.">
 <meta name="theme-color" content="#0a0b0d">
 <meta name="color-scheme" content="dark">
 <link rel="canonical" href="https://roaddeck.digi-nord.eu/">
@@ -17,14 +17,14 @@
 <meta property="og:locale" content="fr_FR">
 <meta property="og:url" content="https://roaddeck.digi-nord.eu/">
 <meta property="og:title" content="RoadDeck : GPS et écran de bord pour Euro Truck Simulator 2">
-<meta property="og:description" content="La carte de votre jeu, un GPS à guidage vocal et le tableau de bord du camion, sur votre téléphone, votre tablette et l’écran de la cabine. Gratuit et libre.">
+<meta property="og:description" content="La carte de votre jeu, un GPS à guidage vocal et le tableau de bord du camion, sur votre téléphone, votre tablette et l’écran de la cabine. Nouveau en 1.2 : carte jour et nuit, guidage refait, VTC 2, packs. Gratuit et libre.">
 <meta property="og:image" content="https://roaddeck.digi-nord.eu/img/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="RoadDeck : l’écran de navigation sur une tablette, bandeau de manœuvre vert et itinéraire orange.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="RoadDeck : GPS et écran de bord pour Euro Truck Simulator 2">
-<meta name="twitter:description" content="Carte générée depuis votre jeu, guidage vocal en français, écran GPS en cabine. Gratuit et libre.">
+<meta name="twitter:description" content="Carte générée depuis votre jeu, guidage vocal en français, écran GPS en cabine. Nouveau en 1.2 : carte jour et nuit, VTC 2, packs. Gratuit et libre.">
 <meta name="twitter:image" content="https://roaddeck.digi-nord.eu/img/og.png">
 </head>
 <body>
@@ -49,6 +49,17 @@
   <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></symbol>
   <symbol id="i-merge" viewBox="0 0 24 24"><circle cx="6" cy="5.5" r="2.5"/><circle cx="6" cy="18.5" r="2.5"/><circle cx="18" cy="12" r="2.5"/><path d="M6 8v8M6 8c0 3 3 4 9.5 4"/></symbol>
   <symbol id="i-bug" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="13" rx="5"/><path d="M12 11v9M7 12H3.5M20.5 12H17M7 16.5l-3 1.5M17 16.5l3 1.5M7.5 8.5L5 6M16.5 8.5L19 6M9.5 7a2.5 2.5 0 015 0"/></symbol>
+  <symbol id="i-car" viewBox="0 0 24 24"><path d="M5 16v-5l2-5h10l2 5v5M3.5 16h17M5 16v2.5M19 16v2.5M4 11h16M7.5 13.5h1M15.5 13.5h1"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3zM4 7.5l8 4.5 8-4.5M12 12v9"/></symbol>
+  <symbol id="i-school" viewBox="0 0 24 24"><path d="M2.5 9L12 4.5 21.5 9 12 13.5 2.5 9zM6.5 11v4.5c0 1.5 2.5 3 5.5 3s5.5-1.5 5.5-3V11M21.5 9v5"/></symbol>
+  <symbol id="i-radar" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="8" rx="1.5"/><circle cx="9.5" cy="10" r="2"/><path d="M16 8.5l4-2v7l-4-2M8 14v6M5 20h6"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M5 4.5A1.5 1.5 0 016.5 3H19v15H6.5A1.5 1.5 0 005 19.5v-15zM5 19.5A1.5 1.5 0 006.5 21H19M9 7.5h6M9 11h6"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.5-3.5 3.2-5.5 6.5-5.5s6 2 6.5 5.5M16 4.8a3.5 3.5 0 010 6.4M18 14.8c2 .8 3.2 2.6 3.5 5.2"/></symbol>
+  <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/><circle cx="7" cy="8" r="1"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4V5zM8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.8L12 3.5z"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2.5 9a14 14 0 0119 0M5.5 12.5a9.5 9.5 0 0113 0M8.5 16a5 5 0 017 0M12 19.5v.01"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m0 0l-6-6m6 6l-6 6"/></symbol>
 </svg>
 
 <a class="skip" href="#contenu">Aller au contenu</a>
@@ -61,13 +72,13 @@
     </a>
     <nav aria-label="Sections de la page">
       <ul>
-        <li><a href="#fonctions">Fonctions</a></li>
-        <li><a href="#captures">Captures</a></li>
+        <li><a href="#nouveautes">Nouveautés 1.2</a></li>
+        <li><a href="#packs">Packs</a></li>
         <li><a href="#en-jeu">En jeu</a></li>
         <li><a href="#classement">Classement</a></li>
         <li><a href="#installation">Installation</a></li>
         <li><a href="#faq">FAQ</a></li>
-        <li><a href="#contribuer">Contribuer</a></li>
+        <li><a class="nav-go" href="go/">Ouvrir /go</a></li>
       </ul>
     </nav>
     <a class="gh" href="https://github.com/cchopinpro-eu/roaddeck"><svg aria-hidden="true"><use href="#i-code"/></svg>GitHub</a>
@@ -78,13 +89,14 @@
   <div class="hero">
     <div class="wrap">
       <div>
-        <p class="eyebrow"><i></i>Version 1.1.0 · gratuit et libre</p>
+        <a class="eyebrow" href="#nouveautes"><i></i>Nouveau : version 1.2 · gratuit et libre</a>
         <h1>Road<b>Deck</b></h1>
         <p class="lead">Le <strong>GPS et l’écran de bord</strong> d’Euro Truck Simulator 2, sur votre <strong>téléphone</strong>, votre <strong>tablette</strong> et l’<strong>écran GPS de la cabine</strong>. Une carte générée à partir de votre propre jeu, un guidage vocal en français, sans compte ni abonnement.</p>
         <div class="btns">
           <a class="btn btn-main" href="https://github.com/cchopinpro-eu/roaddeck/releases/latest"><svg aria-hidden="true"><use href="#i-dl"/></svg>Télécharger pour Windows</a>
-          <a class="btn btn-alt" href="#installation">Comment installer</a>
+          <a class="btn btn-alt" href="#nouveautes">Nouveautés 1.2</a>
         </div>
+        <p class="golink"><svg aria-hidden="true"><use href="#i-wifi"/></svg><span>Déjà installé ? Sur le téléphone, ouvrez <a href="go/">roaddeck.digi-nord.eu/go</a> : la page retrouve le PC RoadDeck de votre Wi‑Fi.</span></p>
         <ul class="meta" aria-label="En bref">
           <li><svg aria-hidden="true"><use href="#i-check"/></svg>Windows 10 et 11</li>
           <li><svg aria-hidden="true"><use href="#i-check"/></svg>Android et iPhone, dans le navigateur</li>
@@ -93,12 +105,196 @@
       </div>
       <!-- hero:debut (bloc réécrit par tools/prep-captures.py --hero N) -->
       <figure class="hero-shot">
-        <img src="img/jeu-5-720.jpg" srcset="img/jeu-5-720.jpg 720w, img/jeu-5.jpg 1440w" sizes="(min-width: 960px) 46vw, 100vw" width="720" height="900" alt="Photo d’une installation réelle : au premier plan, une tablette posée sur le bureau affiche la page Navigation de RoadDeck, « 3,2 km, suivez la route », arrivée 21:41, 90 km/h. Derrière, l’écran du PC montre le jeu depuis une Mercedes W124 : affichage tête haute « 90 » et grand écran GPS avec la même consigne.">
+        <img src="img/jeu-5-720.jpg" srcset="img/jeu-5-720.jpg 720w, img/jeu-5.jpg 1440w" sizes="(min-width: 960px) 46vw, 100vw" width="720" height="900" alt="Photo d’une installation réelle : au premier plan, une tablette posée sur le bureau affiche la page Navigation de RoadDeck, «&nbsp;3,2 km, suivez la route&nbsp;», arrivée 21:41, 90 km/h. Derrière, l’écran du PC montre le jeu depuis une Mercedes W124 : affichage tête haute «&nbsp;90&nbsp;» et grand écran GPS avec la même consigne.">
         <figcaption><b>Sur la tablette : l’appli RoadDeck</b>, en direct à côté du jeu. L’écran de la planche et l’affichage tête haute sont un mod perso sur une Mercedes W124 (mod tiers), non inclus.</figcaption>
       </figure>
       <!-- hero:fin -->
     </div>
   </div>
+
+  <section id="nouveautes" aria-labelledby="t-nouveautes">
+    <div class="wrap">
+      <div class="head">
+        <span class="kicker">Nouveautés 1.2</span>
+        <h2 id="t-nouveautes">Une nouvelle carte, un guidage refait, et des packs à la carte</h2>
+        <p>La version 1.2 redessine la carte, reprend le guidage de fond en comble et ajoute des modes de jeu que vous allumez seulement si vous en voulez.</p>
+      </div>
+      <p class="nv-note">Captures de l’appli RoadDeck (et de son rendu pour l’écran de la cabine) avec des <b>données de démonstration</b>, sur la carte générée à partir du mod Paris Suburbs. Ce ne sont pas des captures du jeu ; les noms de clients sont fictifs.</p>
+
+      <div class="nv">
+        <article class="nv-item" aria-labelledby="t-nv-carte">
+          <div class="nv-text">
+            <span class="nv-n">1</span>
+            <h3 id="t-nv-carte">Nouvelle carte GPS</h3>
+            <p>Un style de GPS moderne, en aplats : lisible d’un coup d’œil, sans effet superflu.</p>
+            <ul class="checks">
+              <li><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>Jour et nuit automatiques</b>, d’après l’heure du jeu (jour de 6 h 30 à 20 h 30). On peut aussi forcer un thème.</span></li>
+              <li><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>Autoroutes en bleu</b>, routes en gris ou blanc : la hiérarchie se lit tout de suite.</span></li>
+              <li><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>Formes exactes</b> des carrefours et des chaussées quand on zoome, à leur largeur réelle.</span></li>
+              <li><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>Numéros de route</b> (A4, A104…) et <b>lieux utiles</b> : stations, parkings, péages, garages, hôtels…</span></li>
+              <li><svg aria-hidden="true"><use href="#i-check"/></svg><span>La <b>même carte</b> dans l’appli et sur l’écran GPS de la cabine.</span></li>
+            </ul>
+          </div>
+          <div class="nv-figs duo">
+            <figure>
+              <a href="img/v12/carte-avant.webp"><img src="img/v12/carte-avant.webp" width="890" height="909" loading="lazy" alt="Ancienne carte, de nuit : un échangeur autoroutier dessiné en traits gris uniformes sur fond noir, sans numéro de route."></a>
+              <figcaption><b>Avant (1.1)</b>Toutes les routes en gris.</figcaption>
+            </figure>
+            <figure>
+              <a href="img/v12/carte-apres.webp"><img src="img/v12/carte-apres.webp" width="890" height="909" loading="lazy" alt="Nouvelle carte, de nuit, au même endroit : l’A4 et l’A2 en bleu avec leurs cartouches rouges, l’échangeur à sa forme réelle."></a>
+              <figcaption><b>Après (1.2)</b>Même endroit : autoroutes en bleu, numéros A4 et A2.</figcaption>
+            </figure>
+          </div>
+        </article>
+
+        <div class="nv-figs trio">
+          <figure>
+            <a href="img/v12/carte-nuit.webp"><img src="img/v12/carte-nuit.webp" width="959" height="979" loading="lazy" alt="Page Navigation de nuit : bandeau vert «&nbsp;Maintenant, tournez à gauche, direction Ferrières-en-Brie&nbsp;», itinéraire orange, A4 et A104 en bleu, pictogramme de parking."></a>
+            <figcaption><b>De nuit</b>Fond bleu nuit, routes gris bleuté.</figcaption>
+          </figure>
+          <figure>
+            <a href="img/v12/carte-jour.webp"><img src="img/v12/carte-jour.webp" width="959" height="979" loading="lazy" alt="La même vue de jour : fond clair, routes blanches bordées de gris, autoroutes bleu pâle."></a>
+            <figcaption><b>De jour</b>La même vue, bascule automatique.</figcaption>
+          </figure>
+          <figure>
+            <a href="img/v12/cabine-sortie.webp"><img src="img/v12/cabine-sortie.webp" width="720" height="712" loading="lazy" alt="Rendu de l’écran GPS de la cabine : «&nbsp;250 m, sortie à droite&nbsp;», flèches des quatre voies dont la plus à droite est conseillée, «&nbsp;13 km · 14:10&nbsp;»."></a>
+            <figcaption><b>Écran de la cabine</b>Rendu du plugin, hors du jeu : même carte, flèches de voies.</figcaption>
+          </figure>
+        </div>
+
+        <article class="nv-item" aria-labelledby="t-nv-guidage">
+          <div class="nv-text">
+            <span class="nv-n">2</span>
+            <h3 id="t-nv-guidage">Guidage refait</h3>
+            <p>Chaque annonce a été vérifiée par un audit automatique : tous les carrefours de la carte, dans tous les sens, et <b>4 000 trajets</b> au hasard en Île-de-France (environ 50 000 km), comparés à une vérité calculée indépendamment du GPS.</p>
+            <ul class="checks">
+              <li><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>Du vrai français</b> à la voix : «&nbsp;Au rond-point, prenez la deuxième sortie&nbsp;», «&nbsp;Prenez la sortie à droite, direction Rungis&nbsp;».</span></li>
+              <li><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>Plus de faux ronds-points</b> ni de «&nbsp;tournez&nbsp;» sur un giratoire ; les sorties sont comptées comme on les voit.</span></li>
+              <li><svg aria-hidden="true"><use href="#i-check"/></svg><span>Plus d’annonce là où il n’y a pas d’autre route à prendre.</span></li>
+            </ul>
+          </div>
+          <div class="nv-side">
+            <dl class="stats">
+              <div><dt>Annonces fautives, Île-de-France</dt><dd>7 062 <span>→</span> <b>11</b></dd></div>
+              <div><dt>Faux ronds-points annoncés</dt><dd>777 <span>→</span> <b>0</b></dd></div>
+              <div><dt>Annonces fautives, carte Europe</dt><dd>2 969 <span>→</span> <b>461</b></dd></div>
+            </dl>
+            <p class="stats-note">Même audit, ancien et nouveau guidage. Les 11 restants en Île-de-France sont deux carrefours enchevêtrés jamais rencontrés sur les 4 000 trajets ; la carte Europe a été moins auditée (574 trajets) et garde des cas à reprendre.</p>
+            <figure class="nv-fig">
+              <a href="img/v12/gps-rondpoint.webp"><img src="img/v12/gps-rondpoint.webp" width="1280" height="800" loading="lazy" alt="Page Navigation de jour : «&nbsp;90 m, rond-point, 2e sortie, direction Rungis&nbsp;», puis tourner à gauche ; en bas, la route actuelle «&nbsp;Route locale, Saint-Maurice&nbsp;»."></a>
+              <figcaption><b>Rond-point, 2e sortie</b>À l’écran en chiffres, à la voix en toutes lettres.</figcaption>
+            </figure>
+          </div>
+        </article>
+
+        <article class="nv-item" aria-labelledby="t-nv-pro">
+          <div class="nv-text">
+            <span class="nv-n">3</span>
+            <h3 id="t-nv-pro">Un GPS de pro</h3>
+            <ul class="checks">
+              <li><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>Flèches de voies</b> sous la manœuvre, dans l’appli et sur l’écran de la cabine (voies estimées : le jeu ne fournit pas les flèches au sol).</span></li>
+              <li><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>Cartouches de direction</b> aux sorties et entrées d’autoroute, comme sur les panneaux.</span></li>
+              <li><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>Route actuelle</b> en bas de la carte : numéro ou type de route, et ville.</span></li>
+              <li><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>Recherche tolérante</b> : villes, dépôts, lieux et numéros de route, sans accents, une ou deux fautes de frappe permises.</span></li>
+              <li><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>Favoris partagés</b> entre vos appareils : Maison, Dépôt, étoiles et destinations récentes.</span></li>
+              <li><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>Recalcul plus rapide</b> quand on rate une sortie : délai médian divisé par deux (11,2 s → 5,4 s sur 160 sorties testées).</span></li>
+            </ul>
+          </div>
+          <div class="nv-figs stack">
+            <figure>
+              <a href="img/v12/gps-sortie.webp"><img src="img/v12/gps-sortie.webp" width="1280" height="800" loading="lazy" alt="Page Navigation : «&nbsp;250 m, sortie à droite&nbsp;», cartouche blanc «&nbsp;Rungis, Sortie&nbsp;», quatre flèches de voies dont la plus à droite est conseillée ; en bas, «&nbsp;A4 Saint-Maurice&nbsp;»."></a>
+              <figcaption><b>Sortie d’autoroute</b>Cartouche de direction, flèches de voies et route actuelle (A4).</figcaption>
+            </figure>
+            <figure>
+              <a href="img/v12/gps-recherche.webp"><img src="img/v12/gps-recherche.webp" width="1280" height="800" loading="lazy" alt="Panneau «&nbsp;Destination et guidage&nbsp;» : la recherche «&nbsp;bondi&nbsp;» propose la ville de Bondy, des dépôts à Bondy et l’autoroute A3, chacun avec une étoile pour l’ajouter aux favoris."></a>
+              <figcaption><b>Recherche</b>«&nbsp;bondi&nbsp;» trouve Bondy, ses dépôts et l’A3.</figcaption>
+            </figure>
+          </div>
+        </article>
+
+        <article class="nv-item" aria-labelledby="t-nv-vtc">
+          <div class="nv-text">
+            <span class="nv-n">4</span>
+            <h3 id="t-nv-vtc">RoadDeck VTC 2</h3>
+            <p>Le mode chauffeur devient une vraie carrière : allez chercher le client, arrêtez-vous feux de détresse allumés, déposez-le, il note votre conduite.</p>
+            <ul class="checks">
+              <li><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>Clients variés</b> : pressé, touriste qui veut passer par un monument, sortie de soirée, business, famille…</span></li>
+              <li><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>Carrière</b> : XP, niveaux, paliers de Bronze à Diamant, catégories Confort, Van et Premium, objectifs de la semaine, badges et records.</span></li>
+              <li><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>Courses partagées</b> à deux clients, <b>réservations</b> à heure fixe, longues courses vers une gare ou un aéroport.</span></li>
+              <li><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>Incidents</b> : client malade, changement de destination, client absent, objet oublié, embouteillage.</span></li>
+              <li><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>Téléphone en cabine</b> et <b>voix des clients</b>, distinctes de celle du GPS.</span></li>
+            </ul>
+          </div>
+          <div class="nv-figs stack">
+            <figure>
+              <a href="img/v12/vtc-course.webp"><img src="img/v12/vtc-course.webp" width="1280" height="800" loading="lazy" alt="Page VTC, onglet Course : course partagée à 27,50 € avec deux clients, Manon et Karim, deux prises en charge puis deux déposes ; à droite, niveau Argent 4, note 5,0 et carte de la demande en cases orange."></a>
+              <figcaption><b>Course partagée</b>Deux clients, deux prises en charge, deux déposes.</figcaption>
+            </figure>
+            <figure>
+              <a href="img/v12/vtc-carriere.webp"><img src="img/v12/vtc-carriere.webp" width="1280" height="800" loading="lazy" alt="Onglet Carrière : palier Argent, niveau 4, catégories Standard, Confort, Van et Premium, objectifs de la semaine, records et badges."></a>
+              <figcaption><b>Carrière</b>Paliers, catégories, objectifs de la semaine et records.</figcaption>
+            </figure>
+          </div>
+        </article>
+
+        <figure class="nv-wide">
+          <a href="img/v12/vtc-telephone.webp"><img src="img/v12/vtc-telephone.webp" width="1280" height="621" loading="lazy" alt="Quatre écrans du téléphone RoadDeck VTC : en route vers le client avec «&nbsp;Allumez les warnings&nbsp;», nouvelle course à accepter en 15 s, client pressé à bord avec son chronomètre, course partagée proposée."></a>
+          <figcaption><b>Le téléphone en cabine</b>Scènes du téléphone RoadDeck VTC, rendues hors du jeu : approche, nouvelle course (15 s pour accepter), client pressé, course partagée.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section id="packs" aria-labelledby="t-packs">
+    <div class="wrap">
+      <div class="head">
+        <span class="kicker">Packs activables</span>
+        <h2 id="t-packs">Allumez seulement ce qui vous sert</h2>
+        <p>Chaque module s’allume ou s’éteint dans la page <b>Packs</b> de l’appli. Un pack coupé disparaît de l’appli, de l’écran de la cabine et des annonces. Le GPS, lui, reste toujours actif.</p>
+      </div>
+      <ul class="packs">
+        <li class="core">
+          <span class="ico g"><svg aria-hidden="true"><use href="#i-nav"/></svg></span>
+          <div>
+            <div class="pk-h"><h3>GPS</h3><span class="pill">Toujours actif</span></div>
+            <p>Carte, itinéraire et guidage vocal, la base de RoadDeck. Avec les outils de pro : flèches de voies, cartouches, recherche, favoris.</p>
+          </div>
+        </li>
+        <li><span class="ico"><svg aria-hidden="true"><use href="#i-car"/></svg></span><h3>RoadDeck VTC</h3><p>Courses de clients, gains, carrière et téléphone en cabine.</p></li>
+        <li><span class="ico"><svg aria-hidden="true"><use href="#i-box"/></svg></span><h3>Livreur</h3><p>Tournées de colis en ville : chargement au dépôt, créneaux horaires, colis urgents ou fragiles, avis des clients.</p></li>
+        <li><span class="ico"><svg aria-hidden="true"><use href="#i-school"/></svg></span><h3>Auto-école</h3><p>Un moniteur commente votre conduite ; l’examen suit un parcours guidé, avec freinage d’urgence, et se conclut par Reçu ou Ajourné.</p></li>
+        <li><span class="ico"><svg aria-hidden="true"><use href="#i-radar"/></svg></span><h3>Radars et alertes</h3><p>Alertes vocales : vitesse, changement de limite, carburant bas avec la station la plus proche, pause, chocs. Radars signalés d’un bouton.</p></li>
+        <li><span class="ico"><svg aria-hidden="true"><use href="#i-book"/></svg></span><h3>Carnet de bord</h3><p>Le journal se tient tout seul : trajets, livraisons, courses, pleins, infractions. Statistiques, graphiques et export CSV.</p></li>
+        <li><span class="ico"><svg aria-hidden="true"><use href="#i-users"/></svg></span><h3>Amis sur la carte</h3><p>Partagez un code de convoi : vos amis RoadDeck apparaissent sur la carte, avec leur cap et leur vitesse. Sans compte ni e-mail.</p></li>
+        <li><span class="ico"><svg aria-hidden="true"><use href="#i-monitor"/></svg></span><h3>Overlay OBS</h3><p>Widgets transparents pour vos vidéos et diffusions : vitesse, manœuvre, mini-carte, course VTC, gains du jour.</p></li>
+        <li><span class="ico"><svg aria-hidden="true"><use href="#i-chat"/></svg></span><h3>Statut Discord</h3><p>Votre course ou votre trajet sur votre profil Discord, par l’appli Discord du PC. Demande de créer une «&nbsp;Application ID&nbsp;» (2 minutes).</p></li>
+        <li><span class="ico"><svg aria-hidden="true"><use href="#i-star"/></svg></span><h3>Classement en ligne</h3><p>Comparez vos journées VTC sous un pseudo. Rien n’est envoyé tant que vous n’avez pas activé la participation. <a href="#classement">Voir le classement</a></p></li>
+      </ul>
+
+      <div class="gallery pk-shots">
+        <figure class="g-wide">
+          <a href="img/v12/packs.webp"><img src="img/v12/packs.webp" width="1280" height="800" loading="lazy" alt="Page Packs de l’appli : GPS toujours actif, interrupteurs pour RoadDeck VTC, Livreur, Auto-école, Radars et alertes, Carnet de bord, Overlay OBS, Statut Discord, Classement en ligne et Amis sur la carte ; encart «&nbsp;Installer l’appli&nbsp;»."></a>
+          <figcaption><b>La page Packs</b>Un interrupteur par pack, et l’installation de l’appli sur l’écran d’accueil.</figcaption>
+        </figure>
+        <figure class="g-phone">
+          <a href="img/v12/livreur.webp"><img src="img/v12/livreur.webp" width="412" height="915" loading="lazy" alt="Page Livreur sur un téléphone : direction le dépôt Carrefour Rosny-sous-Bois, quatre colis avec leurs créneaux et leurs mentions Fragile, Standard ou Urgent ; en haut, une alerte d’excès de vitesse du pack radars."></a>
+          <figcaption><b>Livreur</b>Une tournée de quatre colis, avec leurs créneaux.</figcaption>
+        </figure>
+        <figure class="g-third">
+          <a href="img/v12/amis.webp"><img src="img/v12/amis.webp" width="1280" height="800" loading="lazy" alt="Carte de navigation avec deux amis du convoi, Bruno et Chloé, en pastilles colorées à leur position."></a>
+          <figcaption><b>Amis sur la carte</b>Les membres du convoi, en pastilles.</figcaption>
+        </figure>
+        <figure class="g-third">
+          <a href="img/v12/radars.webp"><img src="img/v12/radars.webp" width="1280" height="800" loading="lazy" alt="Page Radars et alertes : vitesse 70, limitation 90, seuil +5 km/h, bouton «&nbsp;Radar ici&nbsp;», réglages des alertes."></a>
+          <figcaption><b>Radars et alertes</b>Seuil réglable, chaque alerte s’active à part.</figcaption>
+        </figure>
+        <figure class="g-third">
+          <a href="img/v12/autoecole.webp"><img src="img/v12/autoecole.webp" width="1280" height="800" loading="lazy" alt="Page Auto-école : leçon en cours, 31 points sur 31, phrase du moniteur, barème par thème."></a>
+          <figcaption><b>Auto-école</b>Le moniteur parle ; barème sur 31 points.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
 
   <section id="en-jeu" class="ingame" aria-labelledby="t-cabine">
     <div class="wrap cab">
@@ -109,7 +305,7 @@
           <p>Un petit mod et un plugin remplacent l’image de l’écran GPS du tableau de bord par la carte RoadDeck : la même carte, le même itinéraire, le même bandeau de manœuvre que sur votre téléphone.</p>
         </div>
         <ul class="checks">
-          <li><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>Facultatif.</b> Activez « RoadDeck Screen » dans le gestionnaire de mods du profil ; désactivez-le, et l’écran d’origine revient.</span></li>
+          <li><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>Facultatif.</b> Activez «&nbsp;RoadDeck Screen&nbsp;» dans le gestionnaire de mods du profil ; désactivez-le, et l’écran d’origine revient.</span></li>
           <li><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>Léger.</b> L’image est redessinée environ 10 fois par seconde, hors du fil de rendu du jeu.</span></li>
           <li><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>Lisible.</b> L’essentiel reste dans la zone que montrent tous les écrans GPS connus, standard comme larges.</span></li>
           <li><svg aria-hidden="true"><use href="#i-alert"/></svg><span><b>DirectX 11 seulement</b> (réglage par défaut du jeu). Avec un autre moteur graphique, le reste de RoadDeck fonctionne.</span></li>
@@ -118,25 +314,25 @@
       <!-- jeu:debut (bloc réécrit par tools/prep-captures.py ; repli : aperçus du rendu du plugin) -->
       <div class="shots">
         <figure>
-          <a href="img/jeu-1.jpg"><img src="img/jeu-1-960.jpg" srcset="img/jeu-1-960.jpg 960w, img/jeu-1.jpg 1920w" sizes="(min-width: 1240px) 1180px, 100vw" width="960" height="540" loading="lazy" alt="Vue conducteur dans une Mercedes W124, le soir, derrière une ambulance du SAMU. Au pare-brise, un affichage tête haute indique la vitesse ; sur la planche de bord, un grand écran affiche la carte RoadDeck et le bandeau « 250 m, demi-tour »."></a>
+          <a href="img/jeu-1.jpg"><img src="img/jeu-1-960.jpg" srcset="img/jeu-1-960.jpg 960w, img/jeu-1.jpg 1920w" sizes="(min-width: 1240px) 1180px, 100vw" width="960" height="540" loading="lazy" alt="Vue conducteur dans une Mercedes W124, le soir, derrière une ambulance du SAMU. Au pare-brise, un affichage tête haute indique la vitesse ; sur la planche de bord, un grand écran affiche la carte RoadDeck et le bandeau «&nbsp;250 m, demi-tour&nbsp;»."></a>
           <figcaption><b>Écran perso, non inclus</b> : cet écran et l’affichage tête haute sont un mod personnel, posé sur une Mercedes W124 (mod tiers). RoadDeck Screen affiche la même carte sur l’écran GPS d’origine des camions.</figcaption>
         </figure>
         <figure>
-          <a href="img/jeu-2.jpg"><img src="img/jeu-2-960.jpg" srcset="img/jeu-2-960.jpg 960w, img/jeu-2.jpg 1920w" sizes="(min-width: 760px) 33vw, 100vw" width="960" height="540" loading="lazy" alt="La même scène vue un peu plus à droite : l’écran de la planche affiche « 250 m, demi-tour », la carte de l’échangeur, l’heure d’arrivée et la limitation à 50."></a>
+          <a href="img/jeu-2.jpg"><img src="img/jeu-2-960.jpg" srcset="img/jeu-2-960.jpg 960w, img/jeu-2.jpg 1920w" sizes="(min-width: 760px) 33vw, 100vw" width="960" height="540" loading="lazy" alt="La même scène vue un peu plus à droite : l’écran de la planche affiche «&nbsp;250 m, demi-tour&nbsp;», la carte de l’échangeur, l’heure d’arrivée et la limitation à 50."></a>
           <figcaption>Même consigne, écran vu de plus près. <b>Écran perso, non inclus</b> (mod W124).</figcaption>
         </figure>
         <figure>
-          <a href="img/jeu-3.jpg"><img src="img/jeu-3-960.jpg" srcset="img/jeu-3-960.jpg 960w, img/jeu-3.jpg 1920w" sizes="(min-width: 760px) 33vw, 100vw" width="960" height="540" loading="lazy" alt="À l’entrée d’un tunnel, à la tombée de la nuit : l’écran de la planche affiche « 4,8 km, suivez la route », la distance restante et l’heure d’arrivée."></a>
-          <figcaption>Entrée de tunnel : « 4,8 km, suivez la route ». <b>Écran perso, non inclus</b> (mod W124).</figcaption>
+          <a href="img/jeu-3.jpg"><img src="img/jeu-3-960.jpg" srcset="img/jeu-3-960.jpg 960w, img/jeu-3.jpg 1920w" sizes="(min-width: 760px) 33vw, 100vw" width="960" height="540" loading="lazy" alt="À l’entrée d’un tunnel, à la tombée de la nuit : l’écran de la planche affiche «&nbsp;4,8 km, suivez la route&nbsp;», la distance restante et l’heure d’arrivée."></a>
+          <figcaption>Entrée de tunnel : «&nbsp;4,8 km, suivez la route&nbsp;». <b>Écran perso, non inclus</b> (mod W124).</figcaption>
         </figure>
         <figure>
-          <a href="img/jeu-4.jpg"><img src="img/jeu-4-960.jpg" srcset="img/jeu-4-960.jpg 960w, img/jeu-4.jpg 1830w" sizes="(min-width: 760px) 33vw, 100vw" width="960" height="505" loading="lazy" alt="La page Navigation de l’appli RoadDeck ouverte dans un navigateur par-dessus le jeu : bandeau « 4,8 km, suivez la route », carte de Vincennes, Nogent-sur-Marne et Champigny, arrivée 21:41. À droite, l’écran de la planche affiche la même consigne."></a>
+          <a href="img/jeu-4.jpg"><img src="img/jeu-4-960.jpg" srcset="img/jeu-4-960.jpg 960w, img/jeu-4.jpg 1830w" sizes="(min-width: 760px) 33vw, 100vw" width="960" height="505" loading="lazy" alt="La page Navigation de l’appli RoadDeck ouverte dans un navigateur par-dessus le jeu : bandeau «&nbsp;4,8 km, suivez la route&nbsp;», carte de Vincennes, Nogent-sur-Marne et Champigny, arrivée 21:41. À droite, l’écran de la planche affiche la même consigne."></a>
           <figcaption>L’appli RoadDeck dans le navigateur et l’écran de cabine affichent la même consigne, en direct (écran de cabine perso, non inclus).</figcaption>
         </figure>
       </div>
       <!-- jeu:fin -->
       <figure class="apercu">
-        <img src="img/ecran-cabine.webp" width="1288" height="462" loading="lazy" alt="Deux aperçus de l’écran GPS de la cabine rendus par RoadDeck Screen : à gauche un écran large, « 400 m, restez à droite, direction Reims » sur autoroute ; à droite un écran standard, « 100 m, rond-point, 2e sortie, direction Calais » en ville.">
+        <img src="img/ecran-cabine.webp" width="1288" height="462" loading="lazy" alt="Deux aperçus de l’écran GPS de la cabine rendus par RoadDeck Screen : à gauche un écran large, «&nbsp;400 m, restez à droite, direction Reims&nbsp;» sur autoroute ; à droite un écran standard, «&nbsp;100 m, rond-point, 2e sortie, direction Calais&nbsp;» en ville.">
         <figcaption><span><b>Inclus : RoadDeck Screen</b> · <b>Écran&nbsp;large</b> · sortie d’autoroute · <b>Écran&nbsp;standard</b> · rond-point en ville</span><span>Aperçus du moteur de rendu du plugin, hors du jeu, aux cadrages des écrans GPS des camions.</span></figcaption>
       </figure>
     </div>
@@ -169,11 +365,11 @@
       </div>
       <div class="gallery">
         <figure class="g-wide">
-          <a href="img/accueil.webp"><img src="img/accueil.webp" width="1280" height="800" loading="lazy" alt="Écran d’accueil sur tablette : vitesse 80 km/h, limitation 90, aperçu de navigation vers Reims avec « 400 m, restez à droite », mission, carburant 57 %, radio et temps de jeu."></a>
+          <a href="img/accueil.webp"><img src="img/accueil.webp" width="1280" height="800" loading="lazy" alt="Écran d’accueil sur tablette : vitesse 80 km/h, limitation 90, aperçu de navigation vers Reims avec «&nbsp;400 m, restez à droite&nbsp;», mission, carburant 57 %, radio et temps de jeu."></a>
           <figcaption><b>Accueil</b>Conduite, navigation, mission et carburant sur un seul écran.</figcaption>
         </figure>
         <figure class="g-phone">
-          <a href="img/telephone.webp"><img src="img/telephone.webp" width="390" height="844" loading="lazy" alt="Écran Navigation sur un téléphone en portrait, bandeau « 100 m, rond-point, 2e sortie »."></a>
+          <a href="img/telephone.webp"><img src="img/telephone.webp" width="390" height="844" loading="lazy" alt="Écran Navigation sur un téléphone en portrait, bandeau «&nbsp;100 m, rond-point, 2e sortie&nbsp;»."></a>
           <figcaption><b>Sur le téléphone</b>Le guidage en portrait, posé sur le support.</figcaption>
         </figure>
         <figure class="g-tab">
@@ -229,55 +425,70 @@
       <ol class="steps">
         <li>
           <div class="n"><h3>Téléchargez le zip</h3></div>
-          <p>Sur la page de la <a href="https://github.com/cchopinpro-eu/roaddeck/releases/latest">dernière version</a>, prenez <code>RoadDeck-1.1.0-win64.zip</code>. L’empreinte SHA-256 est publiée à côté.</p>
+          <p>Sur la page de la <a href="https://github.com/cchopinpro-eu/roaddeck/releases/latest">dernière version</a>, prenez <code>RoadDeck-1.2.0-win64.zip</code>. L’empreinte SHA-256 est publiée à côté.</p>
           <div class="shot" aria-hidden="true"><div class="ui">
-            <div class="row sel"><svg><use href="#i-zip"/></svg>RoadDeck-1.1.0-win64.zip<span class="z" style="margin-left:auto"><svg><use href="#i-dl"/></svg></span></div>
-            <div class="row"><svg><use href="#i-lock"/></svg>RoadDeck-1.1.0-win64.zip.sha256</div>
+            <div class="row sel"><svg><use href="#i-zip"/></svg>RoadDeck-1.2.0-win64.zip<span class="z" style="margin-left:auto"><svg><use href="#i-dl"/></svg></span></div>
+            <div class="row"><svg><use href="#i-lock"/></svg>RoadDeck-1.2.0-win64.zip.sha256</div>
           </div></div>
         </li>
         <li>
           <div class="n"><h3>Décompressez, puis Installer</h3></div>
           <p>Clic droit, <em>Extraire tout</em>. Fermez le jeu, puis double-cliquez sur <code>Installer.bat</code> : il trouve le jeu, copie les plugins et le mod, crée le raccourci <b>RoadDeck</b>.</p>
           <div class="shot" aria-hidden="true"><div class="ui">
-            <div class="row"><svg><use href="#i-folder"/></svg>RoadDeck-1.1.0-win64</div>
+            <div class="row"><svg><use href="#i-folder"/></svg>RoadDeck-1.2.0-win64</div>
             <div class="row sel"><svg><use href="#i-gear"/></svg>Installer.bat</div>
             <div class="row"><svg><use href="#i-gear"/></svg>Desinstaller.bat</div>
           </div></div>
         </li>
         <li>
-          <div class="n"><h3>Lancez RoadDeck</h3></div>
-          <p>Avec le raccourci. Au premier lancement, la carte est générée à partir des fichiers du jeu : une à deux minutes, l’avancement s’affiche.</p>
+          <div class="n"><h3>Lancez RoadDeck.exe</h3></div>
+          <p>Le raccourci ouvre la fenêtre RoadDeck : un <b>grand QR code</b>, l’adresse à taper et l’état du serveur, du jeu et des plugins. <b>Installer dans le jeu</b> remet les plugins en place en un clic ; la case <b>Lancer avec Windows</b> le démarre tout seul. Au premier lancement, la carte est générée (une à deux minutes).</p>
           <div class="shot" aria-hidden="true"><div class="ui">
             <div class="row" style="padding-inline:0"><svg style="color:var(--accent)"><use href="#i-map"/></svg><span style="color:var(--text)">Génération de la carte… 64 %</span></div>
             <div class="bar"><i></i></div>
           </div></div>
         </li>
         <li>
-          <div class="n"><h3>Ouvrez l’adresse sur le téléphone</h3></div>
-          <p>Scannez le QR code de la page qui s’ouvre sur le PC, ou tapez l’adresse affichée. Acceptez l’avertissement du certificat : il est créé par RoadDeck sur votre PC.</p>
+          <div class="n"><h3>Ouvrez RoadDeck sur le téléphone</h3></div>
+          <p>Scannez le QR code avec l’appareil photo, ou ouvrez <a href="go/">roaddeck.digi-nord.eu/go</a>, qui retrouve le PC de votre Wi‑Fi. Ajoutez ensuite la page à l’écran d’accueil : RoadDeck s’ouvre comme une appli.</p>
           <div class="shot" aria-hidden="true"><div class="ui qr">
             <svg class="qrc" viewBox="0 0 21 21" shape-rendering="crispEdges"><rect width="21" height="21" fill="#f4f6f8"/><path fill="#0a0b0d" d="M1 1h7v7H1zM13 1h7v7h-7zM1 13h7v7H1z"/><path fill="#f4f6f8" d="M2 2h5v5H2zM14 2h5v5h-5zM2 14h5v5H2z"/><path fill="#0a0b0d" d="M3 3h3v3H3zM15 3h3v3h-3zM3 15h3v3H3zM9 1h1v2H9zM11 2h1v3h-1zM9 5h2v2H9zM9 9h3v1H9zM13 9h2v2h-2zM16 10h3v1h-3zM10 11h1v3h-1zM12 12h3v1h-3zM17 12h2v3h-2zM9 15h2v2H9zM12 14h1v4h-1zM14 15h2v2h-2zM10 18h1v2h-1zM14 18h3v1h-3zM18 17h1v3h-1zM1 9h2v1H1zM4 10h3v1H4zM2 11h1v1H2zM5 12h2v-1H5z"/></svg>
-            <div style="display:grid;gap:8px;min-width:0"><span class="url"><svg viewBox="0 0 24 24"><use href="#i-lock"/></svg>https://&lt;IP du PC&gt;:8443</span><span style="font-size:13px;color:var(--text-3)">ou http://&lt;IP du PC&gt;:8080</span></div>
+            <div style="display:grid;gap:8px;min-width:0"><span class="url"><svg viewBox="0 0 24 24"><use href="#i-lock"/></svg>roaddeck.digi-nord.eu/go</span><span style="font-size:13px;color:var(--text-3)">ou http://&lt;IP du PC&gt;:8080</span></div>
           </div></div>
         </li>
         <li>
           <div class="n"><h3>Activez le mod dans le jeu</h3></div>
           <p>Pour l’écran GPS de la cabine : dans le <b>gestionnaire de mods</b> du profil, activez <b>RoadDeck Screen</b>. Le reste fonctionne sans.</p>
           <div class="shot" aria-hidden="true"><div class="ui">
-            <div class="mod"><span>RoadDeck Screen <small>1.1.0</small></span><span class="tag">Activé</span></div>
+            <div class="mod"><span>RoadDeck Screen</span><span class="tag">Activé</span></div>
             <div class="mod"><span>Autre mod <small>…</small></span><span class="tag off">Inactif</span></div>
           </div></div>
         </li>
         <li>
           <div class="n"><h3>Acceptez le message du SDK</h3></div>
-          <p>Au premier lancement du jeu avec RoadDeck, le jeu signale que des plugins utilisent les fonctions avancées du SDK : acceptez. Le téléphone passe alors « En direct ».</p>
+          <p>Au premier lancement du jeu avec RoadDeck, le jeu signale que des plugins utilisent les fonctions avancées du SDK : acceptez. Le téléphone passe alors «&nbsp;En direct&nbsp;».</p>
           <div class="shot" aria-hidden="true"><div class="ui dlg">
             <b>Fonctions avancées du SDK</b>Des plugins de télémétrie sont chargés.<br><span>OK</span>
           </div></div>
         </li>
       </ol>
+
+      <div class="connect">
+        <figure>
+          <a href="img/v12/lanceur.webp"><img src="img/v12/lanceur.webp" width="880" height="572" loading="lazy" alt="Fenêtre RoadDeck.exe : grand QR code à gauche, adresse à taper, état du serveur, du jeu, du plugin de télémétrie et de l’écran GPS de la cabine, boutons «&nbsp;Réinstaller dans le jeu&nbsp;» et «&nbsp;Ouvrir sur ce PC&nbsp;»."></a>
+          <figcaption><b>RoadDeck.exe</b>Fenêtre réelle, sur une installation de test. Le QR code et l’adresse locale sont pixellisés : ils contiennent l’adresse du PC sur le réseau.</figcaption>
+        </figure>
+        <div class="go-card">
+          <span class="ico g"><svg aria-hidden="true"><use href="#i-wifi"/></svg></span>
+          <h3>roaddeck.digi-nord.eu/go</h3>
+          <p>Ouverte sur le téléphone, cette page demande quels PC RoadDeck se sont signalés depuis <b>la même box</b>, puis ouvre le bon. Elle marche même si l’adresse du PC change : gardez-la sur l’écran d’accueil.</p>
+          <a class="btn btn-main" href="go/"><svg aria-hidden="true"><use href="#i-arrow"/></svg>Ouvrir /go</a>
+          <p class="small">Le PC envoie seulement son adresse locale, un nom anonyme (PC-xxxx) et un identifiant aléatoire, gardés quelques minutes en mémoire. Case «&nbsp;Lien /go&nbsp;» de RoadDeck.exe pour le couper. Autres chemins : le QR code, ou <code>roaddeck.local:8080</code> si votre box le permet.</p>
+        </div>
+      </div>
+
       <div class="note">
-        <p><b style="color:var(--text)">Pare-feu et voix.</b> L’assistant propose d’ouvrir le pare-feu (ports TCP 8080 et 8443, réseau privé seulement) et de télécharger la voix française (environ 90&nbsp;Mo). Pour désinstaller : <code>Desinstaller.bat</code>, qui retire tout ce qui a été ajouté au jeu et au PC.</p>
+        <p><b style="color:var(--text)">Pare-feu et voix.</b> L’assistant propose d’ouvrir le pare-feu (TCP 8080, 8443 et 80, UDP 5353 pour <code>roaddeck.local</code> ; réseau privé seulement) et de télécharger la voix française (environ 90&nbsp;Mo). Pour désinstaller : <code>Desinstaller.bat</code>, qui retire tout ce qui a été ajouté au jeu et au PC.</p>
       </div>
     </div>
   </section>
@@ -297,6 +508,7 @@
             <li>Un téléphone ou une tablette (Android ou iPhone) sur le <b>même Wi‑Fi</b> que le PC, avec un navigateur récent.</li>
             <li>Pour l’écran de la cabine : le jeu en <b>DirectX 11</b> (réglage par défaut).</li>
             <li>Les DLC de carte installés et les <b>mods de carte</b> actifs sont pris en compte.</li>
+            <li><b>Internet</b> seulement pour ce qui est facultatif : la page /go, le classement et le convoi d’amis.</li>
           </ul>
         </div>
         <div class="no">
@@ -330,19 +542,23 @@
         </details>
         <details>
           <summary>Le téléphone n’arrive pas à se connecter.</summary>
-          <div class="a"><p>Vérifiez qu’il est sur le même Wi‑Fi que le PC (pas en 4G, pas sur un réseau « invité »). Relancez <code>Installer.bat</code> et acceptez la règle de pare-feu. Le réseau Windows doit être en profil « Privé ».</p></div>
+          <div class="a"><p>Vérifiez qu’il est sur le même Wi‑Fi que le PC (pas en 4G, pas sur un réseau «&nbsp;invité&nbsp;», pas de VPN). Essayez <a href="go/">roaddeck.digi-nord.eu/go</a>, qui retrouve le PC tout seul. Sinon, cliquez «&nbsp;Pare-feu&nbsp;» dans la fenêtre RoadDeck (ou relancez <code>Installer.bat</code>) et acceptez la règle. Le réseau Windows doit être en profil «&nbsp;Privé&nbsp;».</p></div>
         </details>
         <details>
           <summary>Le navigateur dit que la connexion n’est pas privée.</summary>
-          <div class="a"><p>C’est normal : le certificat HTTPS est créé par RoadDeck sur votre PC, pas par une autorité publique. Touchez « Paramètres avancés » puis « Continuer vers le site ». En HTTPS, l’écran du téléphone reste allumé.</p></div>
+          <div class="a"><p>Seulement avec l’adresse HTTPS (port 8443), facultative : le QR code ouvre maintenant l’adresse HTTP, sans avertissement. En HTTPS, le certificat est créé par RoadDeck sur votre PC, pas par une autorité publique : touchez «&nbsp;Paramètres avancés&nbsp;» puis «&nbsp;Continuer vers le site&nbsp;». L’écran du téléphone y reste allumé plus sûrement.</p></div>
         </details>
         <details>
-          <summary>L’appli reste en « Démo ».</summary>
+          <summary>Comment couper un mode qui ne m’intéresse pas ?</summary>
+          <div class="a"><p>Ouvrez la page <b>Packs</b> de l’appli (bouton en haut à droite) et coupez l’interrupteur : le pack disparaît de l’appli, de l’écran de la cabine et des annonces vocales. Le GPS reste toujours actif.</p></div>
+        </details>
+        <details>
+          <summary>L’appli reste en «&nbsp;Démo&nbsp;».</summary>
           <div class="a"><p>Le plugin ne transmet pas : vérifiez que le jeu a été lancé après l’installation et que vous avez accepté le message du SDK. Le mode Démo sert justement à essayer RoadDeck sans le jeu.</p></div>
         </details>
         <details>
           <summary>La carte ne correspond pas à mes mods.</summary>
-          <div class="a"><p>Lancez le jeu une fois avec le profil voulu (RoadDeck lit le journal de la dernière session), puis cliquez « Vérifier » sur la page Carte et mods. Sinon, cochez « Choisir moi-même les mods de carte ».</p></div>
+          <div class="a"><p>Lancez le jeu une fois avec le profil voulu (RoadDeck lit le journal de la dernière session), puis cliquez «&nbsp;Vérifier&nbsp;» sur la page Carte et mods. Sinon, cochez «&nbsp;Choisir moi-même les mods de carte&nbsp;».</p></div>
         </details>
         <details>
           <summary>L’écran GPS de la cabine reste noir ou montre la carte du jeu.</summary>
@@ -382,7 +598,7 @@
       <div class="en">
         <h2 id="t-en">In English</h2>
         <p>RoadDeck is a free and open-source (GPL-3.0) companion for Euro Truck Simulator 2. It shows speed, job, fuel, a full map generated locally from <em>your</em> game files (DLCs and active map mods included) and turn-by-turn GPS with French voice guidance on any phone or tablet of your local network, and optionally on the in-cab GPS screen.</p>
-        <p>Windows 10/11 64-bit, single player only (no TruckersMP); the in-game screen needs DirectX 11. Download the zip of the <a href="https://github.com/cchopinpro-eu/roaddeck/releases/latest">latest release</a>, unzip it, run <code>Installer.bat</code>, launch “RoadDeck” and scan the QR code with your phone. The interface is in French; issues and pull requests in English are welcome, and every contribution is reviewed and approved by the maintainer before it is merged.</p>
+        <p>Windows 10/11 64-bit, single player only (no TruckersMP); the in-game screen needs DirectX 11. Version 1.2 brings a redrawn day/night map, rebuilt guidance, lane arrows and search, a career-based taxi mode (RoadDeck VTC 2) and optional packs (delivery, driving school, speed alerts, logbook, friends on the map, OBS overlay, Discord status, online leaderboard). Download the zip of the <a href="https://github.com/cchopinpro-eu/roaddeck/releases/latest">latest release</a>, unzip it, run <code>Installer.bat</code>, launch “RoadDeck” and scan the QR code with your phone, or open <a href="go/">roaddeck.digi-nord.eu/go</a> on it. The interface is in French; issues and pull requests in English are welcome, and every contribution is reviewed and approved by the maintainer before it is merged.</p>
       </div>
     </div>
   </section>
@@ -411,7 +627,7 @@
       <h2 id="t-cta">Prêt à prendre la route ?</h2>
       <p>Gratuit, libre, et installé en quelques minutes.</p>
       <div class="btns">
-        <a class="btn btn-main" href="https://github.com/cchopinpro-eu/roaddeck/releases/latest"><svg aria-hidden="true"><use href="#i-dl"/></svg>Télécharger RoadDeck 1.1.0</a>
+        <a class="btn btn-main" href="https://github.com/cchopinpro-eu/roaddeck/releases/latest"><svg aria-hidden="true"><use href="#i-dl"/></svg>Télécharger RoadDeck 1.2</a>
         <a class="btn btn-alt" href="https://github.com/cchopinpro-eu/roaddeck"><svg aria-hidden="true"><use href="#i-code"/></svg>Voir sur GitHub</a>
       </div>
     </div>
@@ -434,7 +650,7 @@
       </ul>
     </div>
     <p>RoadDeck est un projet indépendant, non affilié à SCS Software. Euro Truck Simulator 2 et SCS Software sont des marques de SCS Software s.r.o. Les autres marques citées appartiennent à leurs propriétaires.</p>
-    <p>Cette page n’utilise ni cookie, ni traceur. Seule ressource externe : le classement VTC, lu sur <code>roaddeck-api.digi-nord.eu</code> (lecture seule, sans cookie ; adresses IP non conservées).</p>
+    <p>Cette page n’utilise ni cookie, ni traceur. Seule ressource externe : le classement VTC, lu sur <code>roaddeck-api.digi-nord.eu</code> (lecture seule, sans cookie ; adresses IP non conservées). La page <a href="go/">/go</a> interroge la même API pour retrouver votre PC.</p>
   </div>
 </footer>
 <script src="classement.js" defer></script>

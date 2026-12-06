@@ -4,4 +4,8 @@
     <loc>https://roaddeck.digi-nord.eu/</loc>
     <changefreq>monthly</changefreq>
   </url>
+  <url>
+    <loc>https://roaddeck.digi-nord.eu/go/</loc>
+    <changefreq>yearly</changefreq>
+  </url>
 </urlset>
