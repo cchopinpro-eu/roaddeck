@@ -8,7 +8,7 @@ const PORT = +process.argv[2] || +process.env.ROADDECK_PORT || 8080;
 const UDP_PORT = +process.env.ROADDECK_UDP_PORT || 30001;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const get = (p) => new Promise((res, rej) => http.get({ host: '127.0.0.1', port: PORT, path: p }, (r) => {
-  const c = []; r.on('data', (d) => c.push(d)); r.on('end', () => { const buf = Buffer.concat(c); res({ status: r.statusCode, type: r.headers['content-type'], body: buf.toString('utf8'), buf }); });
+  const c = []; r.on('data', (d) => c.push(d)); r.on('end', () => { const buf = Buffer.concat(c); res({ status: r.statusCode, type: r.headers['content-type'], headers: r.headers, body: buf.toString('utf8'), buf }); });
 }).on('error', rej));
 const post = (p, body) => new Promise((res, rej) => {
   const data = JSON.stringify(body);
@@ -86,6 +86,21 @@ const ok = (cond, msg) => { console.log(`${cond ? 'OK   ' : 'ECHEC'} ${msg}`); i
       'nord en haut : gardé par le serveur, appliqué à la scène (/ingame/info)');
     const rs = (await post('/api/ingame/view', { reset: true, north: false })).json;
     ok(rs.zoom === null && rs.north === false && (await post('/api/ingame/view', { zoom: 'x' })).status === 400, 'recentrer : zoom automatique ; zoom invalide refusé (400)');
+    // HUD vitesse du pare-brise (HUD d'accessoire compatible, facultatif) : affiché par défaut, masqué / réaffiché en direct depuis l'appli
+    const hud0 = await get('/ingame/hud.txt');
+    const sc0 = await get('/ingame/scene.txt?w=1024&h=1012');
+    ok(rs.hud === true && hud0.body === 'RDH1 1\n' && hud0.headers['x-roaddeck-hud'] === '1' && sc0.headers['x-roaddeck-hud'] === '1',
+      'HUD pare-brise affiché par défaut (/ingame/hud.txt et en-tête X-RoadDeck-Hud de scene.txt)');
+    const hoff = (await post('/api/ingame/view', { hud: false })).json;
+    const hud1 = await get('/ingame/hud.txt');
+    const sc1 = await get('/ingame/scene.txt?w=1024&h=1012');
+    const api1 = JSON.parse((await get('/api/ingame')).body);
+    ok(hoff.ok && hoff.hud === false && hud1.body === 'RDH1 0\n' && hud1.headers['x-roaddeck-hud'] === '0' && sc1.headers['x-roaddeck-hud'] === '0' &&
+      sc1.body.startsWith('RDS1 ') && api1.hud === false && hoff.north === false && hoff.zoom === null,
+      'POST /api/ingame/view {hud:false} : HUD masqué (hud.txt, scene.txt, /api/ingame), vue inchangée');
+    const hon = (await post('/api/ingame/view', { hud: true })).json;
+    ok(hon.hud === true && (await get('/ingame/hud.txt')).body === 'RDH1 1\n' && (await post('/api/ingame/view', { hud: 'non' })).status === 400,
+      'HUD réaffiché ; valeur invalide refusée (400)');
   }
   const st = JSON.parse((await get('/api/state')).body);
   ok(st && st.t === 'state', `/api/state -> mode=${st && st.mode}, vitesse=${st && st.speedKmh.toFixed(1)} km/h`);
@@ -99,6 +114,15 @@ const ok = (cond, msg) => { console.log(`${cond ? 'OK   ' : 'ECHEC'} ${msg}`); i
   ok(msgs.some((m) => m.t === 'hello'), 'message hello reçu');
   const hello = msgs.find((m) => m.t === 'hello');
   ok(hello && hello.local === true && hello.pc && typeof hello.pc.on === 'boolean', `hello : page locale = ${hello && hello.local}, voix sur le PC ${hello && hello.pc ? (hello.pc.on ? 'activée' : 'coupée') + (hello.pc.available ? '' : ' (indisponible sur cette instance)') : 'absente'}`);
+  if (PORT !== 8080) {
+    // HUD pare-brise : diffusé à tous les appareils connectés (le dernier qui appuie gagne)
+    ok(hello && hello.ingame && hello.ingame.hud === true, 'hello : HUD pare-brise affiché');
+    await post('/api/ingame/view', { hud: false });
+    await sleep(200);
+    const im = msgs.filter((m) => m.t === 'ingame').pop();
+    await post('/api/ingame/view', { hud: true });
+    ok(im && im.ingame && im.ingame.hud === false, 'HUD pare-brise masqué : diffusé par WebSocket (t: ingame)');
+  }
   const pcv = JSON.parse((await get('/api/pcvoice')).body);
   ok(typeof pcv.on === 'boolean' && Number.isFinite(pcv.volume), `/api/pcvoice : ${pcv.on ? 'activée' : 'coupée'}, volume ${pcv.volume}`);
   ok(msgs.some((m) => m.t === 'trace'), 'trace initiale reçue');

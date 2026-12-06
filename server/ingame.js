@@ -6,7 +6,12 @@
 //   GET /ingame/scene.txt?w=1024&h=1012[&zoom=1][&lisible=1]   liste de dessin pour une texture w x h
 //                                                   (zoom : multiplicateur d'échelle, 0.5 à 2.5 ; > 1 = vue plus large ;
 //                                                    lisible : réglage « Grande lisibilité » de roaddeck_screen.ini, 1 si absent)
+//   GET /ingame/hud.txt                             « RDH1 1 » (HUD du pare-brise affiché) ou « RDH1 0 » (masqué) : lu par la
+//                                                   DLL quand seul le HUD est chargé (aucun écran GPS RoadDeck)
 //   GET /ingame/info                                état (diagnostic)
+// Les deux premières réponses portent l'en-tête « X-RoadDeck-Hud: 1|0 » : la DLL remplit la texture « masque » du
+// HUD vitesse projeté sur le pare-brise (HUD d'accessoire compatible, facultatif) en transparent (1, défaut) ou en noir opaque (0 : le verre
+// additif n'affiche plus rien). Réglage hud de l'appli (POST /api/ingame/view {hud}, data/settings.json).
 //
 // Vue pilotée depuis l'appli (boutons de la carte, POST /api/ingame/view de index.js, data/settings.json) :
 //   - zoom : null = échelle automatique (vitesse, classe de route, manœuvre : comportement par défaut) ; sinon échelle
@@ -423,7 +428,8 @@ class InGame {
    * @param {object} o.guidance  instance de Guidance (lecture seule : route, snapshot(), dest, router)
    * @param {() => object|null} o.state  état normalisé du camion (normalize() de index.js)
    * @param {() => object} [o.prefs]  réglages de l'appli : { big } (« Grande lisibilité », vrai par défaut),
-   *   { zoom } (m/px fixe choisi avec les boutons, null = automatique), { north } (nord en haut, faux par défaut)
+   *   { zoom } (m/px fixe choisi avec les boutons, null = automatique), { north } (nord en haut, faux par défaut),
+   *   { hud } (HUD vitesse du pare-brise affiché, vrai par défaut)
    */
   constructor({ mapdata, guidance, state, prefs }) {
     this.mapdata = mapdata;
@@ -439,6 +445,7 @@ class InGame {
     this.ring = new Map();     // rayon d'anneau des ronds-points déjà vus
     this.seq = 0;
     this.requests = 0;
+    this.hudRequests = 0;      // GET /ingame/hud.txt (DLL sans écran GPS RoadDeck chargé)
     this.lastAt = 0;
     this.lastMs = 0;
     this.lastBytes = 0;
@@ -463,8 +470,14 @@ class InGame {
       this.lastMs = Number(process.hrtime.bigint() - t0) / 1e6;
       this.lastBytes = Buffer.byteLength(body);
       this.lastClient = String(req.headers['user-agent'] || '');
-      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-RoadDeck-Hud': this.hud ? '1' : '0' });
       res.end(body);
+      return true;
+    }
+    if (pathname === '/ingame/hud.txt') {
+      this.hudRequests++;
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-RoadDeck-Hud': this.hud ? '1' : '0' });
+      res.end(`RDH1 ${this.hud ? 1 : 0}\n`);
       return true;
     }
     if (pathname === '/ingame/info') {
@@ -472,7 +485,7 @@ class InGame {
       res.end(JSON.stringify({
         requests: this.requests, lastMsAgo: this.lastAt ? Date.now() - this.lastAt : null,
         lastBuildMs: Math.round(this.lastMs * 10) / 10, lastBytes: this.lastBytes, client: this.lastClient,
-        mpp: Math.round(this.mpp * 100) / 100, zoom: this.zoom, view: this.view, lisible: this.lisible, big: this.big, roadCls: this.roadCls, world: this.mapdata && this.mapdata.world,
+        mpp: Math.round(this.mpp * 100) / 100, zoom: this.zoom, view: this.view, hud: this.hud, hudRequests: this.hudRequests, lisible: this.lisible, big: this.big, roadCls: this.roadCls, world: this.mapdata && this.mapdata.world,
       }));
       return true;
     }
@@ -488,6 +501,8 @@ class InGame {
 
   // « Grande lisibilité » active : réglage de l'ini (transmis par la DLL) ET réglage de l'appli
   get big() { return this.lisible && (this.prefs() || {}).big !== false; }
+  // HUD vitesse du pare-brise (HUD d'accessoire compatible, facultatif) : affiché sauf si l'appli l'a masqué
+  get hud() { return (this.prefs() || {}).hud !== false; }
   // vue choisie dans l'appli : { zoom: m/px fixe ou null (automatique), north: nord en haut }
   get view() {
     const p = this.prefs() || {};

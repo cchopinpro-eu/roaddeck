@@ -338,8 +338,9 @@ loadCities();
 loadRouter();
 
 // écran GPS en jeu : « Grande lisibilité » réglable dans l'appli (data/settings.json, activée par défaut) ;
-// vue pilotée par les boutons de la carte de l'appli : zoom (m/px fixe, null = automatique), nord en haut
-const ingameHello = () => ({ big: settings.ingameBig !== false, zoom: settings.ingameZoom > 0 ? settings.ingameZoom : null, north: settings.ingameNorth === true });
+// vue pilotée par les boutons de la carte de l'appli : zoom (m/px fixe, null = automatique), nord en haut ;
+// hud : HUD vitesse projeté sur le pare-brise (HUD d'accessoire compatible, facultatif) affiché (défaut) ou masqué par roaddeck_screen.dll
+const ingameHello = () => ({ big: settings.ingameBig !== false, zoom: settings.ingameZoom > 0 ? settings.ingameZoom : null, north: settings.ingameNorth === true, hud: settings.ingameHud !== false });
 const ingame = new InGame({ mapdata, guidance, state: () => { const p = currentPacket(); return p ? normalize(p, mode) : null; }, prefs: ingameHello });
 
 // Destinations de mission mémorisées : « ville|société » -> { x, z, city, company, saved }
@@ -649,7 +650,8 @@ async function handle(req, res) {
     }
     if (pathname === '/api/ingame/view' && req.method === 'POST') {
       // Vue de l'écran GPS en jeu, depuis les boutons de la carte de l'appli (le dernier appareil qui agit gagne) :
-      // {zoom: 'in'|'out'} palier suivant, {reset: true} échelle automatique (recentrer), {north: bool} orientation
+      // {zoom: 'in'|'out'} palier suivant, {reset: true} échelle automatique (recentrer), {north: bool} orientation,
+      // {hud: bool} HUD vitesse du pare-brise affiché / masqué (lu par roaddeck_screen.dll : en-tête X-RoadDeck-Hud)
       let body;
       try { body = await readJson(req); } catch { return sendJson(res, 400, { ok: false, error: 'JSON invalide' }); }
       if (!body || typeof body !== 'object') return sendJson(res, 400, { ok: false, error: 'JSON invalide' });
@@ -658,10 +660,12 @@ async function handle(req, res) {
       else if (body.zoom != null) return sendJson(res, 400, { ok: false, error: 'zoom : in ou out' });
       if (body.reset === true) delete settings.ingameZoom;
       if (typeof body.north === 'boolean') settings.ingameNorth = body.north;
+      if (typeof body.hud === 'boolean') settings.ingameHud = body.hud;
+      else if (body.hud != null) return sendJson(res, 400, { ok: false, error: 'hud : true ou false' });
       if (JSON.stringify(ingameHello()) !== before) {
         try { saveSettings(); } catch (e) { console.log('[ECRAN JEU] enregistrement impossible :', e.message); }
         const h = ingameHello();
-        console.log(`[ECRAN JEU] vue : ${h.zoom ? `zoom ${h.zoom} m/px` : 'zoom automatique'}, ${h.north ? 'nord' : 'cap'} en haut`);
+        console.log(`[ECRAN JEU] vue : ${h.zoom ? `zoom ${h.zoom} m/px` : 'zoom automatique'}, ${h.north ? 'nord' : 'cap'} en haut, HUD pare-brise ${h.hud ? 'affiché' : 'masqué'}`);
         broadcast(JSON.stringify({ t: 'ingame', ingame: h }));
       }
       return sendJson(res, 200, { ok: true, ...ingameHello() });

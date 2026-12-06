@@ -1,5 +1,5 @@
 // RoadDeck — service worker (actif uniquement en contexte sécurisé : localhost ou HTTPS)
-const CACHE = 'roaddeck-v8-ecran-lisible';
+const CACHE = 'roaddeck-v9-hud-pare-brise';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'basemap.js', 'announcer.js', 'routegeom.js', 'keepawake.js', 'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css', 'manifest.webmanifest', 'fonts/fonts.css', 'fonts/inter-latin.woff2', 'fonts/inter-latin-ext.woff2', 'voix.html', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

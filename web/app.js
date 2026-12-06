@@ -828,6 +828,11 @@ function setHeadingUp(on) {
   setText('mapModeTxt', mainMap.headingUp ? 'Cap en haut' : 'Nord en haut');
 }
 $('mapRot').onclick = () => { setHeadingUp(!mainMap.headingUp); ingameView({ north: !mainMap.headingUp }); };
+// HUD vitesse projeté sur le pare-brise en jeu (HUD d'accessoire compatible, facultatif) : affiché / masqué en direct par roaddeck_screen.dll
+$('mapHud').onclick = () => {
+  const hud = !!(INGAME && INGAME.hud === false);
+  ingameView({ hud }, (j) => toast(j.hud ? 'HUD pare-brise affiché' : 'HUD pare-brise masqué (nécessite un HUD compatible)'));
+};
 
 let lastFrame = performance.now();
 function frame(now) {
@@ -849,7 +854,7 @@ const ROUTE = { active: false, v: -1, pts: null, cum: null, mans: [], dest: null
 const { lowerFirst } = RdAnnouncer;
 const ANN = new RdAnnouncer.Announcer((t, urgent) => say(t, urgent), { prefetch: (t) => ttsPrefetch(t) });
 let GD = null;
-let INGAME = null;        // réglages de l'écran GPS en jeu (serveur) : { big, zoom, north }            // dernier état de guidage reçu { v, st, s, rem, remT, off, ni }
+let INGAME = null;        // réglages de l'écran GPS en jeu (serveur) : { big, zoom, north, hud }            // dernier état de guidage reçu { v, st, s, rem, remT, off, ni }
 let HTTPS_URL = null;
 
 function onHello(m) {
@@ -1542,12 +1547,24 @@ $('autoZoomToggle').onclick = () => {
 autoZoomUi();
 // Écran GPS en jeu (RoadDeck Screen) : « Grande lisibilité », réglage du serveur (data/settings.json), activé par défaut
 // Vue de l'écran GPS en jeu (zoom, orientation) : envoyée au serveur, partagée par tous les appareils (le dernier gagne)
-function ingameView(body) {
+function ingameView(body, done) {
   fetch('api/ingame/view', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-    .then((r) => r.json()).then((j) => { if (j && j.ok) INGAME = { big: j.big, zoom: j.zoom, north: j.north }; })
-    .catch(() => {});
+    .then((r) => r.json()).then((j) => {
+      if (!j || !j.ok) return;
+      INGAME = { big: j.big, zoom: j.zoom, north: j.north, hud: j.hud };
+      ingameUi();
+      if (done) done(j);
+    })
+    .catch(() => { if (done) toast('Serveur injoignable'); });
 }
-function ingameUi() { $('ingameBigToggle').setAttribute('aria-checked', !INGAME || INGAME.big !== false ? 'true' : 'false'); }
+function ingameUi() {
+  $('ingameBigToggle').setAttribute('aria-checked', !INGAME || INGAME.big !== false ? 'true' : 'false');
+  const hud = !INGAME || INGAME.hud !== false;   // HUD pare-brise : affiché par défaut
+  toggle('mapHud', 'active', hud);
+  $('mapHud').setAttribute('aria-pressed', hud ? 'true' : 'false');
+  $('mapHud').querySelector('use').setAttribute('href', hud ? '#i-hud' : '#i-hud-off');
+  $('mapHud').title = hud ? 'HUD pare-brise (HUD compatible requis) : affiché, appuyer pour le masquer en jeu' : 'HUD pare-brise (HUD compatible requis) : masqué, appuyer pour l’afficher en jeu';
+}
 $('ingameBigToggle').onclick = () => {
   const big = !!(INGAME && INGAME.big === false);
   fetch('api/ingame', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ big }) })

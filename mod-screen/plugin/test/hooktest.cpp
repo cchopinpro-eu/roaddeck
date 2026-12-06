@@ -5,6 +5,10 @@
 //   hooktest render <scene.txt> <sortie.png> [l h]   rendu d'une liste RDS1 (aperçu) avec le moteur de la DLL
 //   hooktest bench                              coût du hook sur les créations de textures ordinaires
 //   hooktest drawbench <scene.txt> [n]          temps de dessin d'une scène (Direct2D logiciel + copie des pixels)
+//   hooktest hud <url_scene> <secondes> [ecran]  masque du HUD du pare-brise (texture signature 1008 x 16) : partagé,
+//                                               transparent au départ, puis suit l'état du serveur (affiché / masqué)
+//                                               pendant <secondes> ; « ecran » charge aussi un écran GPS (état lu
+//                                               dans l'en-tête de scene.txt, sinon dans /ingame/hud.txt)
 //
 // Le programme joue le rôle du jeu : il crée son périphérique D3D11 puis la texture « écran » de la taille signature
 // (immuable, avec son image d'attente), comme le chargeur de textures du jeu.
@@ -15,6 +19,7 @@
 #include <wincodec.h>
 #include <chrono>
 #include <cstdio>
+#include <string>
 #include <vector>
 
 typedef int(__cdecl *PFN_start)(const wchar_t *, int);
@@ -166,6 +171,71 @@ static int cmd_hook(const wchar_t *url, const wchar_t *png)
     return rc;
 }
 
+// Alpha du pixel (x, y) de la texture t, relu par le périphérique du « jeu » (-1 si échec)
+static int read_alpha(Game &g, ID3D11Texture2D *t, UINT x, UINT y)
+{
+    D3D11_TEXTURE2D_DESC sd;
+    t->GetDesc(&sd);
+    sd.MipLevels = 1; sd.BindFlags = 0; sd.MiscFlags = 0; sd.Usage = D3D11_USAGE_STAGING; sd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    ID3D11Texture2D *staging = nullptr;
+    if (FAILED(g.dev->CreateTexture2D(&sd, nullptr, &staging))) return -1;
+    g.ctx->CopySubresourceRegion(staging, 0, 0, 0, 0, t, 0, nullptr);
+    D3D11_MAPPED_SUBRESOURCE ms;
+    int a = -1;
+    if (SUCCEEDED(g.ctx->Map(staging, 0, D3D11_MAP_READ, 0, &ms))) {
+        const uint8_t *p = (const uint8_t *)ms.pData + y * ms.RowPitch + x * 4;
+        a = (p[0] == 0 && p[1] == 0 && p[2] == 0) ? p[3] : 1000 + p[3];   // RVB toujours noirs
+        g.ctx->Unmap(staging, 0);
+    }
+    staging->Release();
+    return a;
+}
+
+static int cmd_hud(const wchar_t *url, int seconds, bool withScreen)
+{
+    Game g;
+    if (!g.init()) { printf("ECHEC : D3D11CreateDevice\n"); return 1; }
+    HMODULE m = load_dll();
+    if (!m) return 1;
+    auto start = (PFN_start)GetProcAddress(m, "rds_test_start");
+    auto stop = (PFN_stop)GetProcAddress(m, "rds_test_stop");
+    if (!start(url, 10)) { printf("ECHEC : hook non pose\n"); return 1; }
+    int rc = 0;
+    std::vector<uint32_t> px0, px1;
+    ID3D11Texture2D *screen = withScreen ? game_texture(g, 1024, 1012, 0xff2050c0, px1) : nullptr;
+    // masque comme le jeu le charge depuis mask.dds d'un HUD compatible : immuable, entièrement transparent
+    ID3D11Texture2D *mask = game_texture(g, 1008, 16, 0x00000000, px0);
+    if (!mask) { printf("ECHEC : creation du masque\n"); return 1; }
+    D3D11_TEXTURE2D_DESC d;
+    mask->GetDesc(&d);
+    const bool shared = (d.MiscFlags & D3D11_RESOURCE_MISC_SHARED) != 0;
+    printf("masque du HUD %ux%u : %s%s\n", d.Width, d.Height, shared ? "partage RoadDeck (OK)" : "ordinaire (ECHEC)", withScreen ? " ; ecran GPS charge" : " ; sans ecran GPS");
+    if (!shared) rc = 1;
+    int last = read_alpha(g, mask, d.Width / 2, d.Height / 2);
+    printf("t=0.0 s : alpha %d (%s)\n", last, last == 0 ? "transparent : HUD affiche" : last == 255 ? "noir opaque : HUD masque" : "?");
+    std::string seq = std::to_string(last);
+    const auto t0 = std::chrono::steady_clock::now();
+    while (std::chrono::steady_clock::now() - t0 < std::chrono::seconds(seconds)) {
+        Sleep(50);
+        const int a = read_alpha(g, mask, (GetTickCount() / 50) % d.Width, (GetTickCount() / 50) % d.Height);   // pixel quelconque : uniforme
+        if (a != last) {
+            const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            printf("t=%.1f s : alpha %d (%s)\n", t, a, a == 0 ? "transparent : HUD affiche" : a == 255 ? "noir opaque : HUD masque" : "INATTENDU");
+            if (a != 0 && a != 255) rc = 1;
+            last = a;
+            seq += ">" + std::to_string(a);
+        }
+    }
+    unsigned long long n = 0;
+    int screens = 0;
+    stop(&n, &screens);
+    printf("sequence : %s\n", seq.c_str());
+    if (screen) screen->Release();
+    mask->Release();
+    printf(rc ? "RESULTAT : ECHEC\n" : "RESULTAT : OK\n");
+    return rc;
+}
+
 static int cmd_render(const wchar_t *scene, const wchar_t *png, unsigned w, unsigned h)
 {
     HMODULE m = load_dll();
@@ -205,6 +275,7 @@ int wmain(int argc, wchar_t **argv)
     if (argc >= 4 && !wcscmp(argv[1], L"hook")) return cmd_hook(argv[2], argv[3]);
     if (argc >= 4 && !wcscmp(argv[1], L"render")) return cmd_render(argv[2], argv[3], argc >= 6 ? _wtoi(argv[4]) : 1024, argc >= 6 ? _wtoi(argv[5]) : 1012);
     if (argc >= 2 && !wcscmp(argv[1], L"bench")) return cmd_bench();
+    if (argc >= 4 && !wcscmp(argv[1], L"hud")) return cmd_hud(argv[2], _wtoi(argv[3]), argc >= 5 && !wcscmp(argv[4], L"ecran"));
     if (argc >= 3 && !wcscmp(argv[1], L"drawbench")) {
         HMODULE m = load_dll();
         auto bench = m ? (double(__cdecl *)(const wchar_t *, unsigned, unsigned, int))GetProcAddress(m, "rds_bench_file") : nullptr;
@@ -213,6 +284,6 @@ int wmain(int argc, wchar_t **argv)
         printf("dessin 1024x1012 : %.1f ms\n", us / 1000);
         return us < 0;
     }
-    printf("usage : hooktest hook <url> <png> | render <scene.txt> <png> [l h] | bench | drawbench <scene.txt> [n]\n");
+    printf("usage : hooktest hook <url> <png> | hud <url> <secondes> [ecran] | render <scene.txt> <png> [l h] | bench | drawbench <scene.txt> [n]\n");
     return 2;
 }

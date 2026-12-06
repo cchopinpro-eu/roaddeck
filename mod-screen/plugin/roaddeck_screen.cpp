@@ -16,6 +16,12 @@
 //     (UpdateSubresource + GenerateMips + Flush). Le contexte de rendu du jeu n'est jamais utilisé par la DLL :
 //     aucun appel D3D11 dans le fil de rendu du jeu, aucun hook appelé à chaque image.
 //
+//  4. HUD vitesse du pare-brise (HUD d'accessoire compatible, facultatif, non fourni) : son UI se termine par une image plein cadre qui
+//     pointe vers une 2e texture signature, MASK_W x MASK_H (« masque »). La DLL la remplace de la même façon par une
+//     texture partagée, entièrement transparente (HUD affiché, défaut) ou noir opaque (HUD masqué : noir = invisible sur
+//     le verre au matériau additif). L'état vient du serveur (en-tête X-RoadDeck-Hud de scene.txt, ou /ingame/hud.txt
+//     quand aucun écran GPS RoadDeck n'est chargé), réglé dans l'appli ; serveur injoignable = HUD affiché.
+//
 // Sécurité : aucune exception ne remonte dans le jeu (en cas d'échec, la création d'origine est faite) ; si
 // D3D11 n'est pas utilisé (OpenGL), rien n'est posé ; le module est épinglé (jamais déchargé) pour que l'entrée
 // de vtable reste valide ; l'état survit aux rechargements du plugin (changement de profil).
@@ -70,6 +76,8 @@ namespace {
 
 // Signature de la texture de l'écran (doit correspondre à mod-screen/tools/build_mod.py)
 constexpr UINT SIG_W = 1024, SIG_H = 1012;
+// Signature de la texture « masque » du HUD du pare-brise (voir mod-screen/README.md : HUD de pare-brise compatible)
+constexpr UINT MASK_W = 1008, MASK_H = 16;
 
 struct Config {
     std::wstring url = L"http://127.0.0.1:8080/ingame/scene.txt";
@@ -139,15 +147,22 @@ std::atomic<int> g_screens{0};               // textures signature servies au je
 std::atomic<bool> g_enabled{false};
 std::atomic<bool> g_paused{true};            // jeu en pause / menus (événements du SDK)
 std::atomic<uint64_t> g_uploads{0};
+// Masque du HUD du pare-brise (sous g_gpu, sauf les atomiques)
+ID3D11Texture2D *g_maskTex = nullptr;
+HANDLE g_maskShared = nullptr;
+DXGI_FORMAT g_maskFmt = DXGI_FORMAT_UNKNOWN;
+int g_maskApplied = -1;                      // état écrit dans le masque : 1 = HUD affiché, 0 = masqué, -1 = rien
+std::atomic<int> g_masks{0};                 // textures masque servies au jeu
+std::atomic<bool> g_hudShown{true};          // état voulu (serveur) ; affiché par défaut
 
 using PFN_CreateTexture2D = HRESULT(STDMETHODCALLTYPE *)(ID3D11Device *, const D3D11_TEXTURE2D_DESC *, const D3D11_SUBRESOURCE_DATA *, ID3D11Texture2D **);
 void **g_slot = nullptr;
 PFN_CreateTexture2D g_origCreate = nullptr;
 thread_local bool t_inside = false;          // nos propres créations ne repassent pas par la reconnaissance
 
-bool is_signature(const D3D11_TEXTURE2D_DESC *d)
+bool is_signature(const D3D11_TEXTURE2D_DESC *d, UINT W = SIG_W, UINT H = SIG_H)
 {
-    if (!d || d->Width != SIG_W || d->Height != SIG_H || d->ArraySize != 1 || d->MipLevels != 1 || d->SampleDesc.Count != 1) return false;
+    if (!d || d->Width != W || d->Height != H || d->ArraySize != 1 || d->MipLevels != 1 || d->SampleDesc.Count != 1) return false;
     // texture d'image à échantillonner (pas une copie de relecture, ni une cible de rendu)
     if (!(d->BindFlags & D3D11_BIND_SHADER_RESOURCE) || (d->BindFlags & (D3D11_BIND_RENDER_TARGET | D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_DEPTH_STENCIL))) return false;
     if (d->Usage == D3D11_USAGE_STAGING || d->CPUAccessFlags || (d->MiscFlags & ~D3D11_RESOURCE_MISC_RESOURCE_CLAMP)) return false;
@@ -159,6 +174,8 @@ bool is_signature(const D3D11_TEXTURE2D_DESC *d)
         return false;
     }
 }
+
+inline bool is_mask(const D3D11_TEXTURE2D_DESC *d) { return is_signature(d, MASK_W, MASK_H); }
 
 inline bool is_rgba(DXGI_FORMAT f)
 {
@@ -179,8 +196,8 @@ void upload_locked(const uint8_t *px)
     g_uploads++;
 }
 
-// Prépare notre périphérique et la texture partagée pour le périphérique du jeu. Sous g_gpu.
-bool ensure_shared(ID3D11Device *game, DXGI_FORMAT fmt)
+// Prépare notre périphérique, sur la carte graphique du périphérique du jeu. Sous g_gpu.
+bool ensure_device(ID3D11Device *game)
 {
     IDXGIDevice *dxgi = nullptr;
     IDXGIAdapter *adapter = nullptr;
@@ -194,8 +211,9 @@ bool ensure_shared(ID3D11Device *game, DXGI_FORMAT fmt)
     release(dxgi);
     const bool sameGpu = g_ourDev && memcmp(&ad.AdapterLuid, &g_ourLuid, sizeof(LUID)) == 0;
     if (!sameGpu) {
-        release(g_ourTex); release(g_ourCtx); release(g_ourDev);
-        g_shared = nullptr;
+        release(g_ourTex); release(g_maskTex); release(g_ourCtx); release(g_ourDev);
+        g_shared = g_maskShared = nullptr;
+        g_maskApplied = -1;
         const D3D_FEATURE_LEVEL fl[] = {D3D_FEATURE_LEVEL_11_0};
         HRESULT hr = D3D11CreateDevice(adapter, D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, fl, 1, D3D11_SDK_VERSION, &g_ourDev, nullptr, &g_ourCtx);
         if (FAILED(hr)) {
@@ -209,6 +227,13 @@ bool ensure_shared(ID3D11Device *game, DXGI_FORMAT fmt)
         logf(SCS_LOG_TYPE_message, "peripherique D3D11 de RoadDeck cree sur %s", name);
     }
     release(adapter);
+    return true;
+}
+
+// Prépare la texture partagée de l'écran GPS pour le périphérique du jeu. Sous g_gpu.
+bool ensure_shared(ID3D11Device *game, DXGI_FORMAT fmt)
+{
+    if (!ensure_device(game)) return false;
     if (g_ourTex && g_ourFmt == fmt) return true;
     release(g_ourTex);
     g_shared = nullptr;
@@ -243,6 +268,64 @@ bool ensure_shared(ID3D11Device *game, DXGI_FORMAT fmt)
     return true;
 }
 
+// Masque du HUD du pare-brise : pixels uniformes, noir opaque (HUD masqué) ou entièrement transparents (affiché).
+// L'ordre BGRA / RGBA est indifférent : seule la composante alpha (4e octet) change.
+std::vector<uint8_t> mask_pixels(bool shown)
+{
+    std::vector<uint8_t> px(size_t(MASK_W) * MASK_H * 4, 0);
+    if (!shown) for (size_t i = 3; i < px.size(); i += 4) px[i] = 255;
+    return px;
+}
+
+// Écrit l'état voulu dans le masque s'il a changé. Sous g_gpu.
+void apply_mask_locked()
+{
+    if (!g_ourCtx || !g_maskTex) return;
+    const bool shown = g_hudShown.load();
+    if (g_maskApplied == (shown ? 1 : 0)) return;
+    const auto px = mask_pixels(shown);
+    g_ourCtx->UpdateSubresource(g_maskTex, 0, nullptr, px.data(), MASK_W * 4, 0);
+    g_ourCtx->Flush();
+    if (g_maskApplied != -1 || !shown) logf(SCS_LOG_TYPE_message, "HUD du pare-brise %s", shown ? "affiche" : "masque");
+    g_maskApplied = shown ? 1 : 0;
+}
+
+// Prépare la texture partagée du masque (1 niveau, pas de mips : image uniforme). Sous g_gpu.
+bool ensure_mask(ID3D11Device *game, DXGI_FORMAT fmt)
+{
+    if (!ensure_device(game)) return false;
+    if (g_maskTex && g_maskFmt == fmt) return true;
+    release(g_maskTex);
+    g_maskShared = nullptr;
+    D3D11_TEXTURE2D_DESC td = {};
+    td.Width = MASK_W;
+    td.Height = MASK_H;
+    td.MipLevels = 1;
+    td.ArraySize = 1;
+    td.Format = fmt;
+    td.SampleDesc.Count = 1;
+    td.Usage = D3D11_USAGE_DEFAULT;
+    td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    td.MiscFlags = D3D11_RESOURCE_MISC_SHARED;
+    const bool shown = g_hudShown.load();
+    const auto px = mask_pixels(shown);
+    D3D11_SUBRESOURCE_DATA sd = {px.data(), MASK_W * 4, 0};
+    HRESULT hr = g_ourDev->CreateTexture2D(&td, &sd, &g_maskTex);
+    if (FAILED(hr)) { logf(SCS_LOG_TYPE_error, "texture masque du HUD impossible (0x%08lx)", (unsigned long)hr); return false; }
+    IDXGIResource *res = nullptr;
+    if (FAILED(g_maskTex->QueryInterface(__uuidof(IDXGIResource), reinterpret_cast<void **>(&res))) || FAILED(res->GetSharedHandle(&g_maskShared))) {
+        release(res); release(g_maskTex);
+        g_maskShared = nullptr;
+        logf(SCS_LOG_TYPE_error, "poignee de partage du masque indisponible");
+        return false;
+    }
+    release(res);
+    g_ourCtx->Flush();
+    g_maskFmt = fmt;
+    g_maskApplied = shown ? 1 : 0;
+    return true;
+}
+
 // Diagnostic : textures aux proportions de la signature mais refusées (réduction de qualité des textures,
 // autre format, mips ajoutés par le jeu...) : décrites dans le journal pour adapter la reconnaissance.
 std::atomic<int> g_nearLogged{0};
@@ -259,7 +342,28 @@ void log_near_signature(const D3D11_TEXTURE2D_DESC *d)
 HRESULT STDMETHODCALLTYPE hk_CreateTexture2D(ID3D11Device *dev, const D3D11_TEXTURE2D_DESC *desc, const D3D11_SUBRESOURCE_DATA *init, ID3D11Texture2D **out)
 {
     if (!t_inside && desc && desc->Width != desc->Height && !is_signature(desc)) log_near_signature(desc);
-    if (t_inside || !g_enabled.load(std::memory_order_relaxed) || !out || !is_signature(desc)) return g_origCreate(dev, desc, init, out);
+    if (t_inside || !g_enabled.load(std::memory_order_relaxed) || !out) return g_origCreate(dev, desc, init, out);
+    if (is_mask(desc)) {
+        // masque du HUD du pare-brise (HUD d'accessoire compatible, facultatif)
+        t_inside = true;
+        ID3D11Texture2D *opened = nullptr;
+        try {
+            std::lock_guard<std::mutex> lock(g_gpu);
+            if (ensure_mask(dev, desc->Format)) {
+                HRESULT hr = dev->OpenSharedResource(g_maskShared, __uuidof(ID3D11Texture2D), reinterpret_cast<void **>(&opened));
+                if (FAILED(hr)) { opened = nullptr; logf(SCS_LOG_TYPE_error, "ouverture du masque du HUD impossible (0x%08lx)", (unsigned long)hr); }
+            }
+        } catch (...) {
+            opened = nullptr;
+        }
+        t_inside = false;
+        if (!opened) return g_origCreate(dev, desc, init, out);   // repli : masque transparent du mod (HUD affiché)
+        *out = opened;
+        const int n = ++g_masks;
+        logf(SCS_LOG_TYPE_message, "HUD du pare-brise branche (texture masque %d) : %s", n, g_hudShown.load() ? "affiche" : "masque");
+        return S_OK;
+    }
+    if (!is_signature(desc)) return g_origCreate(dev, desc, init, out);
     t_inside = true;
     ID3D11Texture2D *opened = nullptr;
     try {
@@ -351,11 +455,12 @@ struct Http {
         if (session) WinHttpCloseHandle(session);
         connect = session = nullptr;
     }
-    // GET path+query ; renvoie le code HTTP (0 = erreur réseau)
-    int get(const std::wstring &query, std::string &body)
+    // GET p (chemin + requête) ; renvoie le code HTTP (0 = erreur réseau). hud : en-tête X-RoadDeck-Hud
+    // (1 = HUD du pare-brise affiché, 0 = masqué, -1 = absent : serveur plus ancien)
+    int get(const std::wstring &p, std::string &body, int *hud = nullptr)
     {
         body.clear();
-        std::wstring p = path + query;
+        if (hud) *hud = -1;
         HINTERNET req = WinHttpOpenRequest(connect, L"GET", p.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, https ? WINHTTP_FLAG_SECURE : 0);
         if (!req) return 0;
         int code = 0;
@@ -363,6 +468,11 @@ struct Http {
             DWORD st = 0, sz = sizeof st;
             WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &st, &sz, WINHTTP_NO_HEADER_INDEX);
             code = int(st);
+            if (hud) {
+                wchar_t hv[16] = {};
+                DWORD hsz = sizeof hv;
+                if (WinHttpQueryHeaders(req, WINHTTP_QUERY_CUSTOM, L"X-RoadDeck-Hud", hv, &hsz, WINHTTP_NO_HEADER_INDEX)) *hud = hv[0] == L'0' ? 0 : hv[0] == L'1' ? 1 : -1;
+            }
             for (;;) {
                 DWORD avail = 0;
                 if (!WinHttpQueryDataAvailable(req, &avail) || avail == 0) break;
@@ -699,21 +809,41 @@ void worker_main()
     if (!netOk) logf(SCS_LOG_TYPE_error, "adresse du serveur invalide");
     wchar_t q[96];
     swprintf_s(q, L"?w=%u&h=%u&zoom=%.2f&lisible=%d", SIG_W, SIG_H, std::max(50, std::min(250, g_cfg.zoom)) / 100.0, g_cfg.lisible ? 1 : 0);
+    const std::wstring scenePath = http.path + q;
+    // état du HUD seul : …/scene.txt -> …/hud.txt (même dossier)
+    const size_t slash = http.path.find_last_of(L'/');
+    const std::wstring hudPath = (slash == std::wstring::npos ? std::wstring(L"/") : http.path.substr(0, slash + 1)) + L"hud.txt";
     std::string body;
     std::vector<uint8_t> buf;
     int lastState = -1;   // 0 = hors ligne, 1 = en ligne
+    int hudFails = 0;     // échecs successifs du serveur (au 2e : HUD réaffiché, comportement sans RoadDeck)
     uint64_t lastOffline = 0, frames = 0;
     const int fps = std::max(1, std::min(30, g_cfg.fps));
+    // État du HUD du pare-brise d'après la dernière réponse du serveur, écrit dans le masque s'il a changé
+    auto hud_state = [&](int code, int hud) {
+        if (code == 200) { hudFails = 0; g_hudShown = hud != 0; }       // en-tête absent (ancien serveur) : affiché
+        else if (++hudFails >= 2) g_hudShown = true;
+        if (g_masks.load()) { std::lock_guard<std::mutex> lock(g_gpu); apply_mask_locked(); }
+    };
     while (g_running) {
         const auto t0 = std::chrono::steady_clock::now();
         const uint64_t now = GetTickCount64();
-        // Aucun écran GPS chargé (menus, camion sans écran) : rien à dessiner
+        // Aucun écran GPS chargé (menus, camion sans écran) : rien à dessiner ; HUD du pare-brise seul : son état
         if (g_screens.load() == 0) {
+            auto period = std::chrono::milliseconds(250);
+            if (g_masks.load() && netOk) {
+                int hud = -1;
+                const int code = http.get(hudPath, body, &hud);
+                hud_state(code, hud);
+                period = std::chrono::milliseconds(code == 200 ? 300 : 2000);
+            }
             std::unique_lock<std::mutex> lk(g_wakeMutex);
-            g_wake.wait_for(lk, std::chrono::milliseconds(250), [] { return !g_running; });
+            g_wake.wait_until(lk, t0 + period, [] { return !g_running; });
             continue;
         }
-        const int code = netOk ? http.get(q, body) : 0;
+        int hud = -1;
+        const int code = netOk ? http.get(scenePath, body, &hud) : 0;
+        hud_state(code, hud);
         bool drawn = false;
         if (code == 200) {
             const int n = r.draw(body);
@@ -802,7 +932,7 @@ void stop()
         g_wake.notify_all();
         if (g_worker.joinable()) g_worker.join();
     }
-    logf(SCS_LOG_TYPE_message, "arret : %d ecran(s) branche(s), %llu images envoyees", g_screens.load(), (unsigned long long)g_uploads.load());
+    logf(SCS_LOG_TYPE_message, "arret : %d ecran(s) branche(s), %d masque(s) du HUD, %llu images envoyees", g_screens.load(), g_masks.load(), (unsigned long long)g_uploads.load());
 }
 
 SCSAPI_VOID ev_frame_end(const scs_event_t, const void *const, const scs_context_t) { flush_log(); }
