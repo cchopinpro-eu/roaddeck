@@ -23,8 +23,8 @@ Les paquets de chaque version sont sur la page des
 
 ### Corrections
 
-- Lanceurs corrigés : `run.cmd` est appelé par un chemin explicite (`.\run.cmd`), le serveur démarre même quand
-  un autre `run.cmd` est trouvé ailleurs dans le PATH.
+- Lanceurs corrigés : `run.cmd` est appelé par un chemin explicite (`.\run.cmd`), démarrage du serveur plus
+  fiable (`RoadDeck.bat`, `start.bat`, lancement sans fenêtre).
 
 ## 1.0.0
 
