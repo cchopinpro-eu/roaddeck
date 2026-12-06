@@ -1,6 +1,6 @@
 {
   "name": "roaddeck-server",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "RoadDeck : passerelle telemetrie ETS2 -> ecran de bord web",
   "main": "index.js",
