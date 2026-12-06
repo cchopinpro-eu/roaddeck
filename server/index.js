@@ -336,7 +336,9 @@ async function loadRouter() {
 loadCities();
 loadRouter();
 
-const ingame = new InGame({ mapdata, guidance, state: () => { const p = currentPacket(); return p ? normalize(p, mode) : null; } });
+// écran GPS en jeu : « Grande lisibilité » réglable dans l'appli (data/settings.json, activée par défaut)
+const ingameHello = () => ({ big: settings.ingameBig !== false });
+const ingame = new InGame({ mapdata, guidance, state: () => { const p = currentPacket(); return p ? normalize(p, mode) : null; }, prefs: ingameHello });
 
 // Destinations de mission mémorisées : « ville|société » -> { x, z, city, company, saved }
 let missions = {};
@@ -628,6 +630,21 @@ async function handle(req, res) {
       }
       return sendJson(res, 200, { ...pcVoice.info(), ...pcVoiceHello(), allowed: PCVOICE_ALLOWED });
     }
+    if (pathname === '/api/ingame') {
+      // Écran GPS en jeu (RoadDeck Screen) : GET état ; POST {big} (« Grande lisibilité »)
+      if (req.method === 'POST') {
+        let body;
+        try { body = await readJson(req); } catch { return sendJson(res, 400, { ok: false, error: 'JSON invalide' }); }
+        if (typeof body.big === 'boolean' && body.big !== ingameHello().big) {
+          settings.ingameBig = body.big;
+          try { saveSettings(); } catch (e) { console.log('[ECRAN JEU] enregistrement impossible :', e.message); }
+          console.log(`[ECRAN JEU] grande lisibilité ${body.big ? 'activée' : 'désactivée'}`);
+          broadcast(JSON.stringify({ t: 'ingame', ingame: ingameHello() }));
+        }
+        return sendJson(res, 200, { ok: true, ...ingameHello() });
+      }
+      return sendJson(res, 200, { ...ingameHello(), lisibleIni: ingame.lisible, active: ingame.big });
+    }
     if (pathname === '/api/voices') {
       // Voix Piper installées + voix active ; POST {voice} : change la voix RoadDeck (tous les appareils)
       if (!tts.available) return sendJson(res, 503, { ok: false, error: 'Voix RoadDeck (Piper) non installée' });
@@ -792,7 +809,7 @@ wss.on('connection', (ws, req) => {
   ws.isAlive = true;
   ws.on('pong', () => { ws.isAlive = true; });
   ws.on('message', () => {}); // rien à recevoir pour l'instant
-  ws.send(JSON.stringify({ t: 'hello', app: 'RoadDeck', mode, url: mainUrl(), https: httpsUrl(), tts: ttsHello(), pc: pcVoiceHello(), local: isLocalAddress(req && req.socket && req.socket.remoteAddress) }));
+  ws.send(JSON.stringify({ t: 'hello', app: 'RoadDeck', mode, url: mainUrl(), https: httpsUrl(), tts: ttsHello(), pc: pcVoiceHello(), ingame: ingameHello(), local: isLocalAddress(req && req.socket && req.socket.remoteAddress) }));
   ws.send(JSON.stringify({ t: 'trace', reset: true, pts: trace.pts }));
   ws.send(JSON.stringify(guidance.routeMessage()));
   const p = currentPacket();

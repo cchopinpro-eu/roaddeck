@@ -2,7 +2,8 @@
 // Scènes de référence de l'écran GPS en jeu (server/ingame.js), pour les aperçus et le contrôle visuel :
 // autoroute en ligne droite, sortie d'autoroute, échangeur, rond-point en ville, rues de Paris, conduite libre.
 // Itinéraires réels sur la carte générée (monde europe) ; le camion roule le long de l'itinéraire jusqu'au point voulu.
-// Usage : node test/ingame-scenes.js <dossier> [--module <ingame.js>] [--w 1024 --h 1012]
+// Usage : node test/ingame-scenes.js <dossier> [--module <ingame.js>] [--w 1024 --h 1012] [--lisible 0|1]
+//   --lisible 0 : affichage détaillé (sans « Grande lisibilité », réglage par défaut de l'écran)
 //   écrit scene_<nom>.txt et affiche le temps de construction de chaque scène.
 const fs = require('fs');
 const path = require('path');
@@ -14,6 +15,9 @@ const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? proces
 const OUT = process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[2] : null;
 const { InGame } = require(path.resolve(arg('--module', path.join(__dirname, '..', 'ingame.js'))));
 const W = +arg('--w', 1024), H = +arg('--h', 1012);
+const LISIBLE = arg('--lisible', '1') !== '0';
+// heure du jeu des scènes : mercredi 14:05 (minutes depuis lundi 0 h), échelle de temps par défaut du jeu
+const GAME_TIME = 2 * 1440 + 14 * 60 + 5;
 
 // départ, arrivée (coordonnées du jeu), abscisse du camion (m depuis le départ, ou négative : avant la manœuvre n°),
 // vitesse (km/h) ; side : camion décalé de side m (hors itinéraire) ; free : guidage arrêté
@@ -47,9 +51,9 @@ function along(r, s) {
   return { x: r.pts[2 * i] + dx * f, z: r.pts[2 * i + 1] + dz * f, hd };
 }
 
-function build(sc) {
+function build(sc, big = LISIBLE) {
   let state = null;
-  const ingame = new InGame({ mapdata, guidance, state: () => state });
+  const ingame = new InGame({ mapdata, guidance, state: () => state, prefs: () => ({ big }) });
   guidance.stop();
   const r0 = guidance.start({ x: sc.to[0], z: sc.to[1], name: 'Test', source: 'user' }, { x: sc.from[0], z: sc.from[1], hd: 0 });
   if (!r0 || !r0.ok) throw new Error(`${sc.name} : pas d'itinéraire`);
@@ -57,7 +61,7 @@ function build(sc) {
   const sEnd = sc.at.s != null ? sc.at.s : r.maneuvers[sc.at.man].s - sc.at.before;
   // le camion roule jusqu'au point (le guidage suit sa progression), puis l'échelle lissée se stabilise
   for (let s = 0; ; s = Math.min(sEnd, s + 20)) {
-    state = { mode: 'live', pos: along(r, s), speedKmh: sc.kmh };
+    state = { mode: 'live', pos: along(r, s), speedKmh: sc.kmh, gameTime: GAME_TIME, timeScale: 19 };
     guidance.update(state.pos, Date.now());
     if (s >= sEnd) break;
   }

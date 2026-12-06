@@ -148,6 +148,36 @@ for (const sc of SCENES) {
     (sc.free ? '' : `, itinéraire ${routeOk ? 'dessiné' : 'ABSENT'}${bedOk ? ' dans sa chaussée' : ' SANS CHAUSSÉE'}, virage max ${maxTurn.toFixed(0)}° par sommet`));
 }
 
+// 3 bis. « Grande lisibilité » (défaut) : textes deux fois plus grands, tout dans la zone sûre, une seule ligne
+// d'informations (distance restante · heure d'arrivée) ; mode détaillé (lisible=0) inchangé
+{
+  const SAFE = { x0: W * 0.25, x1: W * 0.75, y0: H * 0.29, y1: H * 0.71 };
+  const texts = (scene) => scene.split('\n').filter((l) => l.startsWith('T ')).map((l) => {
+    const t = l.split(' ');
+    return { size: +t[2], x: +t[5], y: +t[6], w: +t[7], h: +t[8], text: t.slice(9).join(' ') };
+  });
+  for (const sc of SCENES.filter((x) => !x.free)) {
+    const bigT = texts(build(sc, true).scene), smallT = texts(build(sc, false).scene);
+    const inSafe = bigT.every((t) => t.x >= SAFE.x0 - 0.5 && t.x + t.w <= SAFE.x1 + 0.5 && t.y >= SAFE.y0 - 0.5 && t.y + t.h <= SAFE.y1 + 0.5);
+    const maxBig = Math.max(...bigT.map((t) => t.size)), maxSmall = Math.max(...smallT.map((t) => t.size));
+    const consigne = bigT.find((t) => t.size >= 30 && t.size <= 40 && t.y < SAFE.y0 + 160 && t.x > SAFE.x0 + 120);   // 2e ligne du bandeau
+    const info = bigT.filter((t) => /^[\d,]+ k?m · \d\d:\d\d$/.test(t.text));
+    ok(inSafe && maxBig >= 1.7 * maxSmall && consigne && info.length === 1 && bigT.length <= 4 &&
+      !bigT.some((t) => /^(Direction|Puis|puis)/.test(t.text)),
+      `grande lisibilité « ${sc.name} » : distance ${maxBig} px (détaillé ${maxSmall}), consigne « ${consigne && consigne.text} » ${consigne && consigne.size} px, ` +
+      `infos « ${info.map((t) => t.text).join(' | ')} », ${bigT.length} textes${inSafe ? '' : ', HORS ZONE SÛRE'}`);
+  }
+  // réglages : ?lisible=0 (roaddeck_screen.ini) ou réglage de l'appli désactivent le mode
+  let prefBig = true;
+  const ig = new InGame({ mapdata, guidance, state: () => null, prefs: () => ({ big: prefBig }) });
+  const fakeRes = { writeHead() {}, end() {} };
+  const q = (qs) => ig.handle('/ingame/scene.txt', new URL(`http://x/ingame/scene.txt?${qs}`), { headers: {} }, fakeRes);
+  q('w=1024&h=1012'); const a1 = ig.big;
+  q('w=1024&h=1012&lisible=0'); const a2 = ig.big;
+  q('w=1024&h=1012&lisible=1'); prefBig = false; const a3 = ig.big;
+  ok(a1 && !a2 && !a3, 'grande lisibilité : active par défaut, coupée par lisible=0 ou par le réglage de l’appli');
+}
+
 // 4. temps de construction
 const t0 = process.hrtime.bigint();
 for (let k = 0; k < 20; k++) ingame.scene(W, H);

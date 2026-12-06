@@ -31,7 +31,8 @@ jeu tourne en OpenGL. S'il affiche « Serveur RoadDeck injoignable » : lancez R
 Désinstaller : Desinstaller.bat, ou désactivez simplement le mod pour retrouver la carte du jeu.
 
 Réglages : <jeu>\bin\win_x64\plugins\roaddeck_screen.ini (adresse du serveur, images par seconde,
-zoom : échelle de la carte en %, 100 par défaut, 130 = vue plus large, 80 = plus rapprochée).
+zoom : échelle de la carte en %, 100 par défaut, 130 = vue plus large, 80 = plus rapprochée ;
+lisible : 1 par défaut = « Grande lisibilité », textes deux fois plus grands et carte rapprochée, 0 = détaillé).
 Journal : game.log du jeu (lignes [RoadDeck Screen]) et %LOCALAPPDATA%\RoadDeck\roaddeck_screen.log.
 
 Police : Inter (SIL Open Font License 1.1, voir LICENCE-Inter-OFL.txt), intégrée au plugin.

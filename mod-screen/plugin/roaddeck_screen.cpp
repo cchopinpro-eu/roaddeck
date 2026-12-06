@@ -76,6 +76,7 @@ struct Config {
     int fps = 10;
     bool enabled = true;
     int zoom = 100;          // échelle de la carte en % (50 à 250 ; > 100 = vue plus large)
+    bool lisible = true;     // « Grande lisibilité » : bandeau et textes 2x, carte rapprochée (server/ingame.js)
 };
 Config g_cfg;
 
@@ -692,12 +693,12 @@ void worker_main()
         if (SUCCEEDED(hrCo)) CoUninitialize();
         return;
     }
-    logf(SCS_LOG_TYPE_message, "police : %ls, zoom %d %%", r.family.c_str(), g_cfg.zoom);
+    logf(SCS_LOG_TYPE_message, "police : %ls, zoom %d %%, grande lisibilite %s", r.family.c_str(), g_cfg.zoom, g_cfg.lisible ? "oui" : "non");
     Http http;
     const bool netOk = http.open(g_cfg.url);
     if (!netOk) logf(SCS_LOG_TYPE_error, "adresse du serveur invalide");
-    wchar_t q[64];
-    swprintf_s(q, L"?w=%u&h=%u&zoom=%.2f", SIG_W, SIG_H, std::max(50, std::min(250, g_cfg.zoom)) / 100.0);
+    wchar_t q[96];
+    swprintf_s(q, L"?w=%u&h=%u&zoom=%.2f&lisible=%d", SIG_W, SIG_H, std::max(50, std::min(250, g_cfg.zoom)) / 100.0, g_cfg.lisible ? 1 : 0);
     std::string body;
     std::vector<uint8_t> buf;
     int lastState = -1;   // 0 = hors ligne, 1 = en ligne
@@ -754,6 +755,7 @@ void load_config()
     g_cfg.fps = GetPrivateProfileIntW(L"screen", L"fps", g_cfg.fps, ini.c_str());
     g_cfg.enabled = GetPrivateProfileIntW(L"screen", L"enabled", 1, ini.c_str()) != 0;
     g_cfg.zoom = GetPrivateProfileIntW(L"screen", L"zoom", 100, ini.c_str());
+    g_cfg.lisible = GetPrivateProfileIntW(L"screen", L"lisible", 1, ini.c_str()) != 0;
     PWSTR local = nullptr;
     if (g_logPath.empty() && SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local))) {
         std::wstring dir = std::wstring(local) + L"\\RoadDeck";

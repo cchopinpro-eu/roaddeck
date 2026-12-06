@@ -102,6 +102,9 @@ function connect() {
     } else if (m.t === 'voice') {
       VOICE.tts = m.tts || null; // voix RoadDeck changée sur voix.html
       voiceUi();
+    } else if (m.t === 'ingame') {
+      INGAME = m.ingame || null;  // écran GPS en jeu : réglage changé depuis un appareil
+      ingameUi();
     } else if (m.t === 'pcvoice') {
       VOICE.pc = m.pc || null;   // voix sur le PC changée (réglages d'un appareil)
       voiceUi();
@@ -843,10 +846,13 @@ requestAnimationFrame(frame);
 const ROUTE = { active: false, v: -1, pts: null, cum: null, mans: [], dest: null, length: 0, path: null, n: 0 };
 const { lowerFirst } = RdAnnouncer;
 const ANN = new RdAnnouncer.Announcer((t, urgent) => say(t, urgent), { prefetch: (t) => ttsPrefetch(t) });
-let GD = null;            // dernier état de guidage reçu { v, st, s, rem, remT, off, ni }
+let GD = null;
+let INGAME = null;        // réglages de l'écran GPS en jeu (serveur) : { big }            // dernier état de guidage reçu { v, st, s, rem, remT, off, ni }
 let HTTPS_URL = null;
 
 function onHello(m) {
+  INGAME = m.ingame || null;
+  ingameUi();
   VOICE.tts = m.tts || null;
   VOICE.pc = m.pc || null;
   VOICE.local = !!m.local;
@@ -1532,6 +1538,18 @@ $('autoZoomToggle').onclick = () => {
   toast(on ? 'Zoom automatique activé' : 'Zoom automatique désactivé : votre zoom est conservé');
 };
 autoZoomUi();
+// Écran GPS en jeu (RoadDeck Screen) : « Grande lisibilité », réglage du serveur (data/settings.json), activé par défaut
+function ingameUi() { $('ingameBigToggle').setAttribute('aria-checked', !INGAME || INGAME.big !== false ? 'true' : 'false'); }
+$('ingameBigToggle').onclick = () => {
+  const big = !!(INGAME && INGAME.big === false);
+  fetch('api/ingame', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ big }) })
+    .then((r) => r.json()).then((j) => {
+      if (!j || !j.ok) return;
+      INGAME = { big: j.big };
+      ingameUi();
+      toast(j.big ? 'Écran GPS en jeu : grande lisibilité' : 'Écran GPS en jeu : affichage détaillé');
+    }).catch(() => toast('Serveur injoignable'));
+};
 $('voiceSel').onchange = (e) => {
   VOICE.sel = e.target.value;
   try { localStorage.setItem('rd.voiceSel', VOICE.sel); } catch {}
