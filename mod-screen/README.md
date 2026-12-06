@@ -79,6 +79,19 @@ Les boutons de la carte de l'appli (vue Navigation) pilotent aussi l'écran de c
 
 Sans appui sur ces boutons, rien ne change (échelle automatique, cap en haut). Aperçus : `--zoom <m/px>` et `--nord` de `ingame-scenes.js`.
 
+### HUD de pare-brise compatible (facultatif)
+
+Le bouton **HUD pare-brise** (sous les boutons de la carte, vue Navigation) affiche ou masque en direct un HUD d'accessoire projeté sur le pare-brise, **à condition d'utiliser un HUD compatible** (mod d'accessoire personnel, non fourni avec RoadDeck). **Sans HUD compatible, ce bouton n'a aucun effet en jeu.** L'état est gardé dans `data/settings.json` (`ingameHud`) et diffusé à tous les appareils ; le dernier qui appuie gagne. Par défaut, le HUD est affiché.
+
+- **HUD compatible** : son UI se termine par une image plein cadre, posée au-dessus du reste du HUD. Elle pointe vers une texture « signature » de **1008 × 16** px (`B8G8R8A8_UNORM_SRGB`, 1 mip), entièrement transparente dans le mod. Sans la DLL, le HUD s'affiche donc comme avant. Seule la zone couverte par cette image est masquée.
+- **DLL** : quand le jeu crée cette texture, la DLL la remplace par une texture partagée (comme l'écran GPS) et la remplit :
+  - en transparent quand le HUD est affiché ;
+  - en noir opaque quand il est masqué : le noir est invisible sur le verre au matériau additif.
+- **Serveur** : `POST /api/ingame/view {hud: true|false}`. L'état part dans l'en-tête `X-RoadDeck-Hud: 1|0` de `scene.txt`. Si aucun écran GPS RoadDeck n'est chargé, la DLL lit `GET /ingame/hud.txt` (`RDH1 1|0`) environ 3 fois par seconde.
+- **Repli** : si le serveur est injoignable (2 échecs de suite) ou s'il est trop ancien (pas d'en-tête), le HUD est réaffiché.
+- **Journal** : `HUD du pare-brise branche (texture masque 1)`, puis `HUD du pare-brise masque` / `affiche` à chaque changement.
+- **Test hors jeu** : `hooktest.exe hud <url scene.txt> <secondes> [ecran]` affiche les changements d'alpha du masque relu par le « jeu » pendant que l'on bascule l'état sur le serveur (par exemple `0>255>0`).
+
 ### Un écran physiquement plus grand ?
 
 La taille de l'écran est celle du modèle 3D de chaque intérieur. `/ui/gps.sii` n'est qu'une fenêtre de 256 × 256 qui montre le centre de `bare_map`, et aucun réglage du jeu ne l'agrandit. Le seul levier du jeu est le champ de vision (FOV) de la caméra intérieure, qui grossit tout.
