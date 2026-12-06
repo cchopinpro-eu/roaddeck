@@ -23,7 +23,7 @@ Les paquets de chaque version sont sur la page des
 
 ### Corrections
 
-- Lanceurs corrigés : `run.cmd` est appelé par un chemin explicite (`.un.cmd`), le serveur démarre même quand
+- Lanceurs corrigés : `run.cmd` est appelé par un chemin explicite (`.\run.cmd`), le serveur démarre même quand
   un autre `run.cmd` est trouvé ailleurs dans le PATH.
 
 ## 1.0.0
