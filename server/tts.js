@@ -39,6 +39,9 @@ const KNOWN = {
   'fr_FR-upmc-medium#pierre': 'Pierre (UPMC), homme',
   'fr_FR-mls_1840-low': 'MLS 1840',
 };
+// Locuteurs de fr_FR-mls-medium retenus pour les clients VTC (server/vtcprofiles.js) : genre mesuré (hauteur F0)
+for (const n of [13658, 3060, 6381, 11875, 13611, 12899, 10620]) KNOWN[`fr_FR-mls-medium#${n}`] = `MLS ${n}, femme`;
+for (const n of [5525, 4699, 2825, 753, 10065, 1817]) KNOWN[`fr_FR-mls-medium#${n}`] = `MLS ${n}, homme`;
 
 const safeDir = (id) => id.replace(/[^A-Za-z0-9_.-]+/g, '_');
 const ascii = (s) => s.replace(/[\u007f-￿]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));

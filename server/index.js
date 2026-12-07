@@ -17,9 +17,10 @@ const { Guidance } = require('./guidance');
 const tls = require('./tls');
 const { Tts } = require('./tts');
 const { PcVoice } = require('./pcvoice');
-const { InGame, stepZoom } = require('./ingame'); // écran GPS dans le jeu (mod-screen/)
+const { InGame, stepZoom, dimScene } = require('./ingame'); // écran GPS dans le jeu (mod-screen/)
 const { MapGen } = require('./mapgen');
 const { Vtc, buildPlaces, soundFiles: vtcSoundFiles } = require('./vtc'); // RoadDeck VTC (docs/vtc.md)
+const { doorSteps: vtcDoorSteps, doorSequence: vtcDoorSequence } = require('./vtcsounds');
 const vtcscreen = require('./vtcscreen');
 const mapsources = require('./mapsources');
 const connect = require('./connect'); // téléphones : page /connect, roaddeck.local (mDNS), lien /go (docs/connexion.md)
@@ -249,7 +250,7 @@ pcVoice = new PcVoice({
   // ROADDECK_PCVOICE_DRY=1 : lecture « à blanc » (rien sur les haut-parleurs), chaque son ou phrase est tracé avec sa
   // durée ; ROADDECK_PCVOICE_TRACE=1 : trace aussi en lecture réelle (tools/vtc-sim.js vérifie l'ordre)
   player: process.env.ROADDECK_PCVOICE_DRY === '1' ? { available: true, play: async () => {}, stop() {}, close() {} } : undefined,
-  trace: process.env.ROADDECK_PCVOICE_DRY === '1' || process.env.ROADDECK_PCVOICE_TRACE === '1' ? (text, ms) => console.log(`[VOIX PC] lecture ${Date.now()} ${ms} ms : ${text}`) : null,
+  trace: process.env.ROADDECK_PCVOICE_DRY === '1' || process.env.ROADDECK_PCVOICE_TRACE === '1' ? (text, ms, after) => console.log(`[VOIX PC] lecture ${Date.now()} ${ms + (after || 0)} ms : ${text}`) : null,
 });
 const pcVoiceHello = () => ({ on: settings.pcVoice !== false, available: PCVOICE_ALLOWED && pcVoice.available, volume: pcVoice.info().volume });
 // Adresses de ce PC : une page ouverte sur le PC même (localhost ou son IP) ne parle pas quand la voix PC est active
@@ -413,28 +414,19 @@ function vtcPlacesNow() {
   }
   return vtcPlaces.list;
 }
-// Voix des clients : voix Piper installées autres que celle du GPS (genre du prénom), timbre et débit variés par
-// profil et par client (WAV relu un peu plus grave ou plus aigu : pcvoice.prepare). Répliques et portière
-// « protégées » : une consigne urgente du GPS attend la fin de la phrase du client au lieu de l'effacer.
-const VTC_VOICES = { f: ['fr_FR-upmc-medium#jessica', 'fr_FR-siwis-low', 'fr_FR-siwis-medium'], m: ['fr_FR-tom-medium', 'fr_FR-upmc-medium#pierre', 'fr_FR-gilles-low'] };
-const VTC_RATE = { senior: 0.93, presse: 1.06, business: 0.98, etudiant: 1.04, soiree: 1.02, famille: 1.0, touriste: 1.01, classique: 1.0 };
-function vtcClientVoice(v) {
-  if (!v) return null;
-  const has = (id) => tts.voices && tts.voices.has(id);
-  let pool = (VTC_VOICES[v.g] || VTC_VOICES.f).filter(has);
-  const others = pool.filter((id) => id !== tts.voice);
-  if (others.length) pool = others;
-  const voice = pool.length ? pool[(v.v >>> 0) % pool.length] : undefined;
-  let rate = (VTC_RATE[v.p] || 1) + (((v.v >>> 0) % 7) - 3) * 0.012;
-  // même voix que le GPS (aucune autre installée) : timbre nettement décalé
-  if (!voice || voice === tts.voice) rate = rate >= 1 ? Math.max(rate, 1.08) : Math.min(rate, 0.92);
-  return { voice, rate: Math.round(rate * 100) / 100, keep: true };
-}
+// Voix des clients : voix Piper installées autres que celle du GPS (genre du prénom, dont 13 locuteurs choisis de
+// fr_FR-mls-medium), timbre et débit variés par profil et par client (server/vtcprofiles.js, clientVoice). Répliques et
+// portière « protégées » : une consigne urgente du GPS attend la fin de la phrase du client au lieu de l'effacer.
+const vtcClientVoice = (v) => require('./vtcprofiles').clientVoice(v, (id) => !!(tts.voices && tts.voices.has(id)), tts.voice);
 const vtc = new Vtc({
   router, guidance, places: vtcPlacesNow, file: VTC_FILE,
   say: (text, urgent, voice) => pcVoice.announce(text, urgent, voice ? vtcClientVoice(voice) : undefined),
   prefetch: (text, voice) => { const o = vtcClientVoice(voice); if (pcVoice.active) tts.synth(text, o && o.voice).catch(() => {}); },
-  sound: (name) => pcVoice.sound(vtcSounds[name], name === 'ring', { keep: name === 'door' }),
+  // portière : ouverture, petit délai, fermeture (vrais enregistrements, server/sounds/vtc/), protégées comme le client
+  sound: (name) => {
+    if (name !== 'door') return pcVoice.sound(vtcSounds[name], name === 'ring');
+    for (const s of vtcDoorSteps(vtcSounds)) pcVoice.sound(s.file, false, { keep: true, after: s.afterMs });
+  },
   onChange: (v) => { if (modules.isOn('vtc')) broadcast(JSON.stringify(v)); },
   log: (t) => console.log(t),
   cfg: process.env.ROADDECK_VTC_FAST === '1' ? { requestDelayS: [3, 6], noShowWaitS: 25, sickQuickS: 20, sickSlowS: 45, sickStopS: 5, jamS: 20, bookingLeadS: [60, 90] } : undefined,
@@ -662,8 +654,9 @@ async function handleVtc(pathname, req, res) {
     // carte de chaleur de la demande (page VTC) ; historique complet ; sons (même WAV que sur le PC)
     if (pathname === '/api/vtc/heat') { const p = currentPacket(); return sendJson(res, 200, vtc.heat(p ? vtcInput(p) : vtc.lastIn)); }
     if (pathname === '/api/vtc/history') return sendJson(res, 200, { history: vtc.data.history });
-    const m = /^\/api\/vtc\/sound\/(ring|door|done)\.wav$/.exec(pathname);
-    if (m && vtcSounds[m[1]]) {
+    // door-open : seulement avec la vraie fermeture (sinon la portière synthétique contient déjà l'ouverture)
+    const m = /^\/api\/vtc\/sound\/(ring|door-open|door|done)\.wav$/.exec(pathname);
+    if (m && vtcSounds[m[1]] && (m[1] !== 'door-open' || vtcDoorSequence(vtcSounds).length > 1)) {
       const data = await fs.promises.readFile(vtcSounds[m[1]]);
       res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': data.length, 'Cache-Control': 'no-cache' });
       return res.end(data);
@@ -827,11 +820,12 @@ async function handle(req, res) {
       const w = Math.max(64, Math.min(2048, Math.round(+u.searchParams.get('w') || 512)));
       const h = Math.max(64, Math.min(4096, Math.round(+u.searchParams.get('h') || 1008)));
       const st = currentPacket();
-      const xs = extras.phoneScene(w, h, { gameTime: st ? num(st.gt) : 0, mode }); // tournée de livraison ou auto-école (server/extras-screen.js)
-      if (xs) { res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(xs); }
-      const body = !modules.isOn('vtc') ? modules.phoneOff(w, h, { gameTime: st ? num(st.gt) : 0 }) : vtcscreen.phoneScene(vtc.view(), w, h, { snap: guidance.active ? guidance.snapshot() : null, route: guidance.route, gameTime: st ? num(st.gt) : 0, mode });
+      // même thème jour / nuit que l'écran GPS, et même atténuation (dimScene, brightness())
+      const theme = ingame.themeNow();
+      const xs = extras.phoneScene(w, h, { gameTime: st ? num(st.gt) : 0, mode, theme }); // tournée de livraison ou auto-école (server/extras-screen.js)
+      const body = xs || (!modules.isOn('vtc') ? modules.phoneOff(w, h, { gameTime: st ? num(st.gt) : 0, theme }) : vtcscreen.phoneScene(vtc.view(), w, h, { snap: guidance.active ? guidance.snapshot() : null, route: guidance.route, gameTime: st ? num(st.gt) : 0, mode, theme }));
       res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
-      return res.end(body);
+      return res.end(dimScene(body, ingame.brightness()));
     }
     if (pathname.startsWith('/api/nav') || pathname === '/api/route') {
       await handleApi(pathname, req, res);

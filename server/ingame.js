@@ -54,6 +54,11 @@
 //   T <coul> <taille> <graisse> <aligne> <x> <y> <l> <h> <texte>   texte (graisse 4..9 ; aligne l, c ou r),
 //                                             centré verticalement dans la boîte ; le texte va jusqu'à la fin de ligne
 //   E                                         fin
+// Drapeaux facultatifs après le n° de l'en-tête : MX = image retournée gauche-droite par la DLL (écran de véhicule
+// de mod dont le modèle affiche la texture en miroir, voir MIRROR_SCREENS). Une DLL plus ancienne les ignore.
+
+// Véhicules de mods dont l'écran GPS montre la texture en miroir (gauche-droite) : « marque|modèle » de la télémétrie
+const MIRROR_SCREENS = new Set(['Land Rover|Range Rover']);
 
 const fs = require('fs');
 const path = require('path');
@@ -63,6 +68,7 @@ const { MAP_DIR } = require('./mapdata'); // data/map (ROADDECK_MAP_DIR : tests)
 const RG = require('../web/routegeom'); // géométrie de l'itinéraire, partagée avec l'appli
 const MS = require('../web/mapstyle');  // style de la carte v2 (thèmes, chaussées, étiquettes), partagé avec l'appli
 const vtcscreen = require('./vtcscreen'); // surimpression RoadDeck VTC (course en cours, demande entrante)
+const UI = require('./cabin-ui');         // palettes jour / nuit et primitives des écrans de la cabine
 
 // Palette de l'interface (web/styles.css) ; les couleurs de la carte viennent du thème jour / nuit (web/mapstyle.js)
 const COL = {
@@ -90,7 +96,8 @@ const SAFE = { x0: 0.25, x1: 0.75, y0: 0.29, y1: 0.71 };   // zone visible sur t
 const TRUCK_Y = 0.625;                                      // camion : aux 3/4 bas de la zone sûre (anticipation)
 const FOLLOW_M = 2000;  // au-delà, le bandeau affiche « Suivez la route » (comme l'appli)
 // Grande lisibilité : facteurs de rapprochement de la carte, position du camion
-const BIG = { zoomFast: 1.6, zoom: 1.8, truckY: 0.615 };
+// bannerH, barH : hauteurs du bandeau de manœuvre et du bandeau d'informations (px d'une texture de 1024)
+const BIG = { zoomFast: 1.6, zoom: 1.8, truckY: 0.615, bannerH: 144, barH: 86 };
 // Paliers du zoom choisi dans l'appli : m/px d'une texture de 1024 (zone sûre de 512 px : de ≈ 180 m à ≈ 2 km de
 // large ; au-delà la scène dépasserait 300 Ko), un rapport √2 entre deux paliers
 const ZOOM_LEVELS = [0.35, 0.5, 0.7, 1, 1.4, 2, 2.8, 4];
@@ -386,6 +393,23 @@ function maneuverIcon(m, x, y, s, col = 'ffffffff', bg = COL.guide) {
 
 // ------------------------------------------------------------------ scène
 
+// Luminosité de l'écran de la cabine : la dalle du mod est réglée assez haut (SCREEN_LEVEL de mod-hud) pour rester lisible
+// en plein jour, quand l'œil du jeu s'adapte à l'extérieur ; de nuit, les couleurs sont atténuées ici pour éviter
+// l'éblouissement (bloom). Facteurs réglables : ROADDECK_CAB_DAY / ROADDECK_CAB_NIGHT, ou prefs ingameBright (0,3 à 1,5).
+const CAB_DAY = Number.isFinite(+process.env.ROADDECK_CAB_DAY) && +process.env.ROADDECK_CAB_DAY > 0 ? +process.env.ROADDECK_CAB_DAY : 1;
+const CAB_NIGHT = Number.isFinite(+process.env.ROADDECK_CAB_NIGHT) && +process.env.ROADDECK_CAB_NIGHT > 0 ? +process.env.ROADDECK_CAB_NIGHT : 1;   // 07/12 : le mod gère jour/nuit (eut2.display, luminance en nits) ; était 0,42 avec eut2.unlit.tex
+// Multiplie la couleur (2e jeton, RRGGBBAA) de chaque commande RDS1 ; l'alpha et le reste de la ligne sont inchangés.
+function dimScene(body, f) {
+  if (!(f > 0) || Math.abs(f - 1) < 0.01) return body;
+  return body.split('\n').map((line) => {
+    const m = /^([A-Z]) ([0-9a-fA-F]{8})(?= |$)/.exec(line);
+    if (!m) return line;
+    const c = m[2];
+    const ch = (i) => Math.max(0, Math.min(255, Math.round(parseInt(c.slice(i, i + 2), 16) * f))).toString(16).padStart(2, '0');
+    return `${m[1]} ${ch(0)}${ch(2)}${ch(4)}${c.slice(6)}${line.slice(m[0].length)}`;
+  }).join('\n');
+}
+
 class InGame {
   /**
    * @param {object} o
@@ -424,6 +448,28 @@ class InGame {
     if (guidance) guidance.decorate = (m, r) => { m.rings = this.routeRings(r); };
   }
 
+  // thème des écrans de la cabine ('jour' | 'nuit'), comme la carte : réglage de l'appli, sinon heure du jeu
+  // (aussi celui du téléphone, /ingame/phone.txt)
+  themeNow() {
+    const st = this.state() || null;
+    return MS.pickTheme((this.prefs() || {}).mapTheme, st ? +st.gameTime : NaN).id;
+  }
+
+  // facteur de luminosité selon le thème de la cabine (choisi dans scene() : this.themeId)
+  brightness() {
+    const pref = +((this.prefs && this.prefs()) || {}).ingameBright;
+    const k = Number.isFinite(pref) && pref > 0 ? Math.max(0.3, Math.min(1.5, pref)) : 1;
+    const st = this.state() || null;
+    const th = MS.pickTheme((this.prefs() || {}).mapTheme, st ? +st.gameTime : NaN);
+    return Math.min(1, (th.id === 'jour' ? CAB_DAY : CAB_NIGHT) * k);
+  }
+
+  // L'écran du véhicule affiche-t-il la texture en miroir ? (marque|modèle de la télémétrie, voir MIRROR_SCREENS)
+  mirrored() {
+    const t = (this.state() || {}).truck || {};
+    return MIRROR_SCREENS.has(`${String(t.brand || '').trim()}|${String(t.name || '').trim()}`);
+  }
+
   handle(pathname, u, req, res) {
     if (pathname === '/ingame/scene.txt') {
       const w = clamp(Math.round(+u.searchParams.get('w') || 1024), 64, 4096);
@@ -434,7 +480,8 @@ class InGame {
       this.lisible = li == null || li === '' || li !== '0';
       const t0 = process.hrtime.bigint();
       let body;
-      try { body = this.scene(w, h); } catch (e) { body = this.errorScene(w, h, e); }
+      try { body = dimScene(this.scene(w, h), this.brightness()); } catch (e) { body = this.errorScene(w, h, e); }
+      if (this.mirrored()) body = body.replace(/^(RDS1 [^\n]*)/, '$1 MX');
       this.requests++;
       this.lastAt = Date.now();
       this.lastMs = Number(process.hrtime.bigint() - t0) / 1e6;
@@ -567,18 +614,20 @@ class InGame {
     // thème jour / nuit de la carte selon l'heure du jeu (comme l'appli)
     const th = MS.cabinTheme(MS.pickTheme((this.prefs() || {}).mapTheme, st ? +st.gameTime : NaN));
     this.themeId = th.id;
+    const pal = UI.pal(th.id);           // interface (bandeau d'informations, carte VTC) du même thème que la carte
     const out = [`RDS1 ${W} ${H} ${++this.seq}`, `F ${rdsCol(th.bg)}`];
     const S = { x0: W * SAFE.x0, x1: W * SAFE.x1, y0: H * SAFE.y0, y1: H * SAFE.y1 };
     const k = W / 1024;                  // tailles exprimées pour une texture de 1024 px de large
     const big = this.big;
-    const B = big ? 1.4 : 1;             // épaississement des routes, de l'itinéraire et des repères
+    const B = big ? 1.4 : 1;             // épaississement des repères (camion, point de manœuvre, épingle)
+    const BR = big ? 1.75 : 1;           // épaississement de l'itinéraire (très visible en grande lisibilité)
     const view = this.view;
 
     const pos = st && st.pos;
     if (!pos || (!pos.x && !pos.z)) {
-      out.push(`T ${COL.text} ${f1((big ? 72 : 46) * k)} 8 c ${f1(S.x0)} ${f1(H * (big ? 0.39 : 0.42))} ${f1(S.x1 - S.x0)} ${f1((big ? 90 : 60) * k)} RoadDeck`);
-      if (big) out.push(`T ${COL.text2} ${f1(34 * k)} 6 c ${f1(S.x0)} ${f1(H * 0.5)} ${f1(S.x1 - S.x0)} ${f1(48 * k)} En attente du camion`);
-      else out.push(`T ${COL.text2} ${f1(24 * k)} 6 c ${f1(S.x0)} ${f1(H * 0.5)} ${f1(S.x1 - S.x0)} ${f1(40 * k)} En attente de la position du camion`);
+      out.push(`T ${pal.tx} ${f1((big ? 72 : 46) * k)} 8 c ${f1(S.x0)} ${f1(H * (big ? 0.39 : 0.42))} ${f1(S.x1 - S.x0)} ${f1((big ? 90 : 60) * k)} RoadDeck`);
+      if (big) out.push(`T ${pal.tx2} ${f1(34 * k)} 6 c ${f1(S.x0)} ${f1(H * 0.5)} ${f1(S.x1 - S.x0)} ${f1(48 * k)} En attente du camion`);
+      else out.push(`T ${pal.tx2} ${f1(26 * k)} 6 c ${f1(S.x0)} ${f1(H * 0.5)} ${f1(S.x1 - S.x0)} ${f1(40 * k)} En attente de la position du camion`);
       out.push('E');
       return out.join('\n') + '\n';
     }
@@ -593,17 +642,21 @@ class InGame {
       manDist = Math.max(0, man.s - snap.s);
     }
 
-    // --- mise en page (grande lisibilité : bandeau haut de 150 px, camion plus haut, ligne d'informations dessous)
+    // --- mise en page (grande lisibilité : bandeau de manœuvre en haut, bandeau d'informations en bas de la zone sûre
+    // (vitesse, limitation, distance restante, heure d'arrivée), camion juste au-dessus)
     const pad = (big ? 6 : 8) * k;
-    const bannerH = big ? 150 * k : 0;
-    // RoadDeck VTC : carte « client » en bas de la zone sûre (camion remonté au-dessus), ou carte au centre
+    const bannerH = big ? BIG.bannerH * k : 0;
+    // RoadDeck VTC : bandeau « course » en bas de la zone sûre (à la place du bandeau d'informations), ou carte au centre
     let vo = null;
     if (this.vtc) {
-      try { vo = vtcscreen.cabinOverlay(this.vtc(), { W, H, S, big, gameTime: +st.gameTime, timeScale: st.timeScale }); } catch { vo = null; }
+      try { vo = vtcscreen.cabinOverlay(this.vtc(), { W, H, S, big, theme: th.id, gameTime: +st.gameTime, timeScale: st.timeScale }); } catch { vo = null; }
     }
     const vtcCard = !!(vo && vo.card);
+    const barTop = big ? S.y1 - pad - BIG.barH * k : Infinity;          // haut du bandeau d'informations
+    const truckR = 15.5 * (big ? 1.75 : 1.3) * k;
     let truckY = view.north ? NORTH_Y : big ? BIG.truckY : TRUCK_Y;
-    if (vtcCard) truckY = Math.min(truckY, (vo.cardTop - (big ? 34 : 26) * k) / H);
+    if (big) truckY = Math.min(truckY, (barTop - 14 * k - truckR) / H);
+    if (vtcCard) truckY = Math.min(truckY, (vo.cardTop - (big ? 14 * k + truckR : 26 * k)) / H);
 
     // --- échelle (lissée dans le temps : ~1,5 s)
     const spd = Math.abs(st.speedKmh || 0);
@@ -683,8 +736,8 @@ class InGame {
     const fast = this.roadCls <= 2;
     // trait orange de l'itinéraire et chaussée grise dessous, toujours plus large (2 px de gris de chaque côté sur
     // voie rapide, 3 en ville). Sur voie rapide le trait est plus fin : la chaussée d'en face reste visible à côté.
-    const rw = (fast ? 6 : 7.5) * k * B;
-    const bedW = rw + (fast ? 4 : 6) * k * B;
+    const rw = (fast ? 6 : 7.5) * k * BR;
+    const bedW = rw + (fast ? 4 : 6) * k * BR;
 
     // --- itinéraire (géométrie écran), calculé AVANT la carte : sa chaussée est dessinée avec les routes
     let routeScr = null;
@@ -715,6 +768,9 @@ class InGame {
       // les pixels de la texture sont vus bien plus petits que ceux de l'appli : tailles minimales et liserés
       // multipliés par M, choix du régime (forme exacte / axes) et des classes visibles à l'échelle « vue » sTex / M
       const M = (big ? 3.8 : 3) * k;
+      // grande lisibilité : routes encore plus épaisses (largeurs minimales et liserés × 1,3), sans changer les
+      // classes visibles ni le régime de dessin (échelle « vue » sTex / M)
+      const MW = M * (big ? 1.3 : 1);
       const dc = {
         poly: (parts, col) => {
           const C = rdsCol(col);
@@ -730,17 +786,17 @@ class InGame {
         },
       };
       MS.drawMap(dc, feats, {
-        s: sTex, ms: sTex / M, k: M, th, lod: mpp < 3.3 ? 0 : 1, cw: 1.1,
+        s: sTex, ms: sTex / M, k: MW, th, lod: mpp < 3.3 ? 0 : 1, cw: big ? 1.0 : 1.1,
         // liseré de la chaussée de l'itinéraire avec ceux des routes (hors voie rapide)
-        between: () => { if (bed && !fast) out.push(`L ${rdsCol(th.casing[bedCls])} ${f1(bedW + 2 * EDGE * k * B)} ${bed.length / 2} ${bed.join(' ')}`); },
+        between: () => { if (bed && !fast) out.push(`L ${rdsCol(th.casing[bedCls])} ${f1(bedW + 2 * EDGE * k * BR)} ${bed.length / 2} ${bed.join(' ')}`); },
       });
       if (bed) {
         // voie rapide : liseré posé SUR les chaussées voisines (il dessine le terre-plein entre les deux sens)
-        if (fast) out.push(`L ${rdsCol(th.casing[1])} ${f1(bedW + 2.4 * k * B)} ${bed.length / 2} ${bed.join(' ')}`);
+        if (fast) out.push(`L ${rdsCol(th.casing[1])} ${f1(bedW + 2.4 * k * BR)} ${bed.length / 2} ${bed.join(' ')}`);
         out.push(`L ${rdsCol(th.road[bedCls])} ${f1(bedW)} ${bed.length / 2} ${bed.join(' ')}`);
       }
     } else {
-      out.push(`T ${COL.text2} ${f1(22 * k)} 6 c ${f1(S.x0)} ${f1(S.y0 + 160 * k)} ${f1(S.x1 - S.x0)} ${f1(30 * k)} Carte RoadDeck absente (server/tools/build-map.js)`);
+      out.push(`T ${pal.tx2} ${f1(26 * k)} 6 c ${f1(S.x0)} ${f1(S.y0 + 160 * k)} ${f1(S.x1 - S.x0)} ${f1(34 * k)} Carte RoadDeck absente`);
       if (bed) out.push(`L ${rdsCol(th.casing[3])} ${f1(bedW + 2 * EDGE * k)} ${bed.length / 2} ${bed.join(' ')}`, `L ${rdsCol(th.road[3])} ${f1(bedW)} ${bed.length / 2} ${bed.join(' ')}`);
     }
 
@@ -748,7 +804,7 @@ class InGame {
     if (route) {
       const pts = route.pts;
       if (routeScr) {
-        out.push(`L ${COL.routeCase} ${f1(rw + 3.2 * k * B)} ${routeScr.length} ${flat(routeScr)}`);
+        out.push(`L ${COL.routeCase} ${f1(rw + 3.2 * k * BR)} ${routeScr.length} ${flat(routeScr)}`);
         out.push(`L ${COL.route} ${f1(rw)} ${routeScr.length} ${flat(routeScr)}`);
       }
       // point de manœuvre (pastille blanche cerclée d'orange, comme l'appli)
@@ -765,7 +821,7 @@ class InGame {
     // --- camion : pastille blanche bordée d'un filet sombre (rendu plat, sans ombre), flèche orange (comme l'appli)
     {
       const s = (big ? 1.75 : 1.3) * k;
-      out.push(`C 0b0d10ff ${f1(cx)} ${f1(cy)} ${f1(15.5 * s + 1.2 * k)}`);
+      out.push(`C 0b0d10ff ${f1(cx)} ${f1(cy)} ${f1(15.5 * s + (big ? 2.6 : 1.2) * k)}`);
       out.push(`C ffffffff ${f1(cx)} ${f1(cy)} ${f1(15.5 * s)}`);
       // flèche tournée selon le cap du camion à l'écran (vers le haut en mode cap en haut)
       const sfx = fx * ux + fz * uz, sfy = -(fx * vx + fz * vz), srx = rx * ux + rz * uz, sry = -(rx * vx + rz * vz);
@@ -773,47 +829,26 @@ class InGame {
       out.push(`P ${COL.truck} 4 ${flat(tri)}`);
     }
     // --- étiquettes (villes, quartiers, numéros de route, lieux utiles), droites, dans la zone sûre seulement, hors
-    // bandeau, pastille du bas et camion ; placement stable d'une scène à l'autre
+    // bandeau, bandeau du bas et camion ; placement stable d'une scène à l'autre
     if (world) {
       const top = S.y0 + pad + (man ? (big ? bannerH : 128 * k) : 0);
-      const bottom = vtcCard ? vo.cardTop : S.y1 - pad - (big ? 54 : 40) * k;
+      const bottom = vtcCard ? vo.cardTop : big ? barTop : S.y1 - pad - 40 * k;
       const tr = (big ? 1.75 : 1.3) * k * 17;
-      out.push(...this._labels(world, th, proj, 1 / mpp / ((big ? 3.8 : 3) * k), { x0: S.x0 + 4 * k, x1: S.x1 - 4 * k, y0: top + 4 * k, y1: bottom - 4 * k }, [[cx - tr, cy - tr, cx + tr, cy + tr]], k * (big ? 1.45 : 1.15)));
+      out.push(...this._labels(world, th, proj, 1 / mpp / ((big ? 3.8 : 3) * k), { x0: S.x0 + 4 * k, x1: S.x1 - 4 * k, y0: top + 4 * k, y1: bottom - 4 * k }, [[cx - tr, cy - tr, cx + tr, cy + tr]], k * (big ? 2 : 1.15)));
     }
-
 
     // --- bandeau de manœuvre (haut de la zone sûre) : vert « panneau de direction »
     const bx = S.x0 + pad, bw = S.x1 - S.x0 - 2 * pad;
+    this._bannerBottom = S.y0 + pad;
     if (man) out.push(...(big ? this._bannerBig(man, manDist, snap, bx, S.y0 + pad, bw, bannerH, k) : this._banner(man, manDist, snap, route, bx, S.y0 + pad, bw, k)));
     // compléments sous le bandeau (pack « GPS de pro » : flèches de voies, server/gpspro.js)
-    if (man && this.afterBanner) { try { out.push(...this.afterBanner({ man, manDist, snap, x: bx, y: this._bannerBottom, w: bw, k, big })); } catch {} }
+    if (man && this.afterBanner) { try { out.push(...this.afterBanner({ man, manDist, snap, x: bx, y: this._bannerBottom, w: bw, k, big, theme: th.id })); } catch {} }
 
     if (vo && vo.lines.length) {
-      // --- RoadDeck VTC : la carte de la course remplace la ligne d'informations
+      // --- RoadDeck VTC : le bandeau de la course remplace le bandeau d'informations
       out.push(...vo.lines);
     } else if (big) {
-      // --- une seule ligne d'informations sous le camion : distance restante · heure d'arrivée (heure du jeu ;
-      // à défaut, durée). Sans guidage : rien (la carte suffit).
-      let txt = '';
-      if (snap) {
-        const ts = st.timeScale > 0 ? st.timeScale : 19;     // 1 s réelle = ts s de jeu (comme l'appli)
-        const gt = +st.gameTime;
-        txt = snap.st === 'arrived' ? 'Arrivé'
-          : `${fmtDist(snap.rem)} · ${Number.isFinite(gt) && gt > 0 ? hhmm(gt + (snap.remT * ts) / 60) : fmtTime(snap.remT)}`;
-      }
-      const ph = 54 * k, py = S.y1 - pad - ph;
-      if (txt) {
-        const fs1 = 36 * k, pw = textW(txt, fs1) + 44 * k;
-        const px = cx - pw / 2;
-        out.push(`R ${COL.hair} ${f1(px - 1.5 * k)} ${f1(py - 1.5 * k)} ${f1(pw + 3 * k)} ${f1(ph + 3 * k)} ${f1(ph / 2 + 1.5 * k)}`);
-        out.push(`R ${COL.glass} ${f1(px)} ${f1(py)} ${f1(pw)} ${f1(ph)} ${f1(ph / 2)}`);
-        out.push(`T ${COL.text} ${f1(fs1)} 7 c ${f1(px)} ${f1(py)} ${f1(pw)} ${f1(ph)} ${txt}`);
-      }
-      if (st.mode === 'demo') {
-        const dw = 74 * k, dh = 40 * k;
-        out.push(`R ${COL.danger} ${f1(S.x1 - pad - dw)} ${f1(py + ph - dh)} ${f1(dw)} ${f1(dh)} ${f1(dh / 2)}`);
-        out.push(`T ffffffff ${f1(17 * k)} 8 c ${f1(S.x1 - pad - dw)} ${f1(py + ph - dh)} ${f1(dw)} ${f1(dh)} DÉMO`);
-      }
+      out.push(...this._infoBar(st, snap, bx, barTop, bw, BIG.barH * k, k, pal));
     } else {
       // --- pastille du bas (centrée sous le camion) : reste à parcourir et durée, ou « RoadDeck » sans guidage
       const txt = snap ? (snap.st === 'arrived' ? 'Arrivé' : `${fmtDist(snap.rem)} · ${fmtTime(snap.remT)}`) : 'RoadDeck';
@@ -824,11 +859,12 @@ class InGame {
       out.push(`R ${COL.glass} ${f1(px)} ${f1(py)} ${f1(pw)} ${f1(ph)} ${f1(ph / 2)}`);
       out.push(`C ${COL.accent} ${f1(px + 21 * k)} ${f1(py + ph / 2)} ${f1(4.5 * k)}`);
       out.push(`T ${COL.text} ${f1(fs1)} 6 l ${f1(px + 34 * k)} ${f1(py)} ${f1(pw - 40 * k)} ${f1(ph)} ${txt}`);
-      if (st.mode === 'demo') {
-        const dw = 74 * k;
-        out.push(`R ${COL.danger} ${f1(S.x1 - pad - dw)} ${f1(py)} ${f1(dw)} ${f1(ph)} ${f1(ph / 2)}`);
-        out.push(`T ffffffff ${f1(17 * k)} 8 c ${f1(S.x1 - pad - dw)} ${f1(py)} ${f1(dw)} ${f1(ph)} DÉMO`);
-      }
+    }
+    if (st.mode === 'demo') {
+      // pastille « DÉMO » : sous le bandeau de manœuvre, à droite
+      const dw = 100 * k, dh = 40 * k, dy = this._bannerBottom + 8 * k;
+      out.push(`R ${COL.danger} ${f1(S.x1 - pad - dw)} ${f1(dy)} ${f1(dw)} ${f1(dh)} ${f1(dh / 2)}`);
+      out.push(`T ffffffff ${f1(26 * k)} 8 c ${f1(S.x1 - pad - dw)} ${f1(dy)} ${f1(dw)} ${f1(dh)} DÉMO`);
     }
     out.push('E');
     return out.join('\n') + '\n';
@@ -849,8 +885,8 @@ class InGame {
       if (quarter && ms < 0.13) return;
       const [x, y] = proj(p.x, p.z);
       if (!inZ(x, y)) return;
-      const fs1 = (quarter ? 12 : 14) * u;
-      cand.push({ id: 'c' + i, x, y, w: textW(p.n, fs1) + 10 * u, h: fs1 + 7 * u, prio: quarter ? 30 : 0, kind: quarter ? 'quarter' : 'city', text: p.n, fs: fs1 });
+      const fs1 = (quarter ? 13 : 14) * u;
+      cand.push({ id: 'c' + i, x, y, w: textW(p.n, fs1) * 1.05 + 10 * u, h: fs1 + 7 * u, prio: quarter ? 30 : 0, kind: quarter ? 'quarter' : 'city', text: p.n, fs: fs1 });
     });
     const minS = { motorway: 0.018, e: 0.018, national: 0.05, local: 0.16, other: 0.16 };
     const seen = [];
@@ -859,15 +895,15 @@ class InGame {
       const [x, y] = proj(sh.x, sh.z);
       if (!inZ(x, y) || seen.some((o) => o.ref === sh.ref && Math.abs(o.x - x) + Math.abs(o.y - y) < 220 * u)) return;
       seen.push({ ref: sh.ref, x, y });
-      const fs1 = 12 * u;
-      cand.push({ id: 's' + i, x, y, w: Math.max(26 * u, textW(sh.ref, fs1) + 12 * u), h: 18 * u, prio: sh.s === 'motorway' || sh.s === 'e' ? 10 : 20, kind: 'shield', text: sh.ref, fs: fs1, st: MS.shieldStyle(sh) });
+      const fs1 = 13 * u;
+      cand.push({ id: 's' + i, x, y, w: Math.max(26 * u, textW(sh.ref, fs1) * 1.05 + 12 * u), h: 19 * u, prio: sh.s === 'motorway' || sh.s === 'e' ? 10 : 20, kind: 'shield', text: sh.ref, fs: fs1, st: MS.shieldStyle(sh) });
     });
     const CAB_POI = { fuel: 1, parking: 1, toll: 1, rest: 1, garage: 1, service: 1, port: 1, train: 1 };
     for (const p of D.pois) {
       if (!CAB_POI[p.k] || !MS.POI[p.k] || ms < (MS.POI_MIN_S[p.k] || 1)) continue;
       const [x, y] = proj(p.x, p.z);
       if (!inZ(x, y)) continue;
-      cand.push({ id: 'p' + p.id, x, y, w: 21 * u, h: 21 * u, prio: 40 + (MS.POI_PRIO[p.k] || 20), kind: 'poi', poi: p.k });
+      cand.push({ id: 'p' + p.id, x, y, w: 18 * u, h: 18 * u, prio: 40 + (MS.POI_PRIO[p.k] || 20), kind: 'poi', poi: p.k });
     }
     // étiquettes entières dans la zone autorisée seulement
     const full = cand.filter((c) => c.x - c.w / 2 >= Z.x0 && c.x + c.w / 2 <= Z.x1 && c.y - c.h / 2 >= Z.y0 && c.y + c.h / 2 <= Z.y1);
@@ -884,7 +920,7 @@ class InGame {
         out.push(...poiCmds(c.poi, c.x, c.y, (c.w / 20), th));
       } else {
         out.push(`R ${rdsCol(th.plate)} ${f1(x0)} ${f1(y0)} ${f1(c.w)} ${f1(c.h)} ${f1(4 * u)}`);
-        out.push(`T ${rdsCol(c.kind === 'quarter' ? th.quarter : th.text)} ${f1(c.fs)} ${c.kind === 'quarter' ? 5 : 7} c ${f1(x0)} ${f1(y0)} ${f1(c.w)} ${f1(c.h)} ${oneLine(c.text)}`);
+        out.push(`T ${rdsCol(c.kind === 'quarter' ? th.quarter : th.text)} ${f1(c.fs)} ${c.kind === 'quarter' ? 6 : 8} c ${f1(x0)} ${f1(y0)} ${f1(c.w)} ${f1(c.h)} ${oneLine(c.text)}`);
       }
     }
     return out;
@@ -906,6 +942,38 @@ class InGame {
     ];
   }
 
+  // Bandeau d'informations « Grande lisibilité » (bas de la zone sûre, couleurs du thème de la carte) :
+  //   à gauche, vitesse en grand et panneau de limitation (vitesse en rouge au-delà) ;
+  //   à droite, heure d'arrivée (heure du jeu) et distance restante pendant un guidage, sinon l'heure du jeu.
+  _infoBar(st, snap, x, y, w, h, k, p) {
+    const out = [UI.R(p.panelLine, x - 2 * k, y - 2 * k, w + 4 * k, h + 4 * k, 24 * k), UI.R(p.panel, x, y, w, h, 22 * k)];
+    const sp = Math.max(0, Math.round(st.speedKmh || 0)), lim = Math.round(+st.limitKmh || 0);
+    const over = lim > 0 && sp > lim + 2;
+    const ns = 56 * k, nw = String(sp).length * ns * 0.64;
+    let cx = x + 20 * k;
+    out.push(UI.T(over ? p.dangerTx : p.tx, ns, 8, 'l', cx, y, nw + 24 * k, h, sp));
+    cx += nw + 8 * k;
+    out.push(UI.T(p.tx2, 26 * k, 6, 'l', cx, y + h * 0.44, 70 * k, h * 0.42, 'km/h'));
+    cx += 66 * k;
+    if (lim > 0) out.push(...UI.limitSign(lim, cx + 31 * k, y + h / 2, 31 * k));
+    const rx = x + w - 20 * k, rw = w / 2 - 20 * k;
+    const ts = st.timeScale > 0 ? st.timeScale : 19;     // 1 s réelle = ts s de jeu (comme l'appli)
+    const gt = +st.gameTime;
+    if (snap && snap.st !== 'arrived') {
+      // heure d'arrivée (à défaut de l'heure du jeu : durée) et distance restante, alignées à droite
+      const eta = Number.isFinite(gt) && gt > 0 ? hhmm(gt + (snap.remT * ts) / 60) : fmtTime(snap.remT);
+      const ew = UI.textW(eta, 42 * k);
+      out.push(UI.T(p.tx, 42 * k, 8, 'r', rx - rw, y + 2 * k, rw, 50 * k, eta));
+      out.push(UI.T(p.tx3, 26 * k, 6, 'r', rx - rw, y + 4 * k, rw - ew - 10 * k, 50 * k, 'Arrivée'));
+      const d = fmtDist(snap.rem), dw = UI.textW(d, 30 * k);
+      out.push(UI.T(p.tx2, 30 * k, 8, 'r', rx - rw, y + 50 * k, rw, 32 * k, d));
+      out.push(UI.T(p.tx3, 26 * k, 6, 'r', rx - rw, y + 50 * k, rw - dw - 10 * k, 32 * k, 'Reste'));
+    } else if (Number.isFinite(gt) && gt > 0) {
+      out.push(UI.T(p.tx, 42 * k, 8, 'r', rx - rw, y, rw, h, hhmm(gt)));
+    }
+    return out;
+  }
+
   // Bandeau « Grande lisibilité » : une seule carte, pictogramme de 118 px, distance (jusqu'à 84 px) et consigne
   // (jusqu'à 40 px, avec la direction si elle tient), sans bandes secondaires
   _bannerBig(man, manDist, snap, bx, by, bw, bh, k) {
@@ -920,17 +988,18 @@ class InGame {
     if (arrived) text = oneLine((this.guidance.dest && this.guidance.dest.name) || 'Destination atteinte');
     else if (off) text = 'Hors itinéraire · recalcul…';
     else if (far) text = 'Suivez la route';
+    else if (man.type === 'arrive') text = oneLine((this.guidance.dest && this.guidance.dest.name) || man.short || 'Destination');   // le nom de la destination plutôt que « Destination »
     else text = oneLine(man.short || man.text);
-    const is = 118 * k, ix = bx + 12 * k;
-    const tx = ix + is + 14 * k, tw = bx + bw - 14 * k - tx;
-    if (!arrived && !off && !far && man.dir) {
+    const is = 112 * k, ix = bx + 14 * k;
+    const tx = ix + is + 16 * k, tw = bx + bw - 16 * k - tx;
+    if (!arrived && !off && !far && man.dir && man.type !== 'arrive') {
       const withDir = `${text} · ${oneLine(man.dir)}`;
       if (fitSize(withDir, 40 * k, 34 * k, tw) * withDir.length * 0.57 <= tw) text = withDir;
     }
     out.push(`R ${main} ${f1(bx)} ${f1(by)} ${f1(bw)} ${f1(bh)} ${f1(24 * k)}`);
     out.push(...maneuverIcon(icon, ix, by + (bh - is) / 2, is, 'ffffffff', main));
-    out.push(`T ffffffff ${f1(fitSize(dist, 84 * k, 50 * k, tw))} 8 l ${f1(tx)} ${f1(by + 6 * k)} ${f1(tw)} ${f1(88 * k)} ${dist}`);
-    out.push(`T ${off ? 'ffd60aff' : 'ffffffff'} ${f1(fitSize(text, 40 * k, 30 * k, tw))} 6 l ${f1(tx)} ${f1(by + 92 * k)} ${f1(tw)} ${f1(50 * k)} ${text}`);
+    out.push(`T ffffffff ${f1(fitSize(dist, 84 * k, 50 * k, tw))} 8 l ${f1(tx)} ${f1(by + 4 * k)} ${f1(tw)} ${f1(86 * k)} ${dist}`);
+    out.push(`T ${off ? 'ffd60aff' : 'ffffffff'} ${f1(fitSize(text, 40 * k, 30 * k, tw))} 6 l ${f1(tx)} ${f1(by + 88 * k)} ${f1(tw)} ${f1(48 * k)} ${text}`);
     this._bannerBottom = by + bh;
     return out;
   }
@@ -989,4 +1058,4 @@ class InGame {
   }
 }
 
-module.exports = { InGame, parseRdt, maneuverIcon, fmtDist, stepZoom, ZOOM_LEVELS };
+module.exports = { InGame, dimScene, parseRdt, maneuverIcon, fmtDist, stepZoom, ZOOM_LEVELS };

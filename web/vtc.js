@@ -42,10 +42,11 @@
     return AC;
   }
   document.addEventListener('pointerdown', () => { if (AC || (V && V.on)) { ac(); loadSounds(); } }, { passive: true });
-  // WAV du serveur (portière : synthèse soignée, ou fichier déposé dans server/sounds/vtc/)
+  // WAV du serveur (portière : vrais enregistrements CC0 de server/sounds/vtc/, ouverture puis fermeture ; door-open
+  // absent (404) : la portière synthétique du serveur contient déjà l'ouverture)
   function loadSounds() {
     const a = ac(); if (!a) return;
-    for (const k of ['ring', 'door', 'done']) {
+    for (const k of ['ring', 'door-open', 'door', 'done']) {
       if (buffers[k] !== undefined) continue;
       buffers[k] = null;
       fetch(`/api/vtc/sound/${k}.wav`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject())).then((b) => new Promise((ok, ko) => a.decodeAudioData(b, ok, ko)))
@@ -68,14 +69,25 @@
     const b = buffers[kind];
     if (b) {
       const s = a.createBufferSource(), g = a.createGain();
-      s.buffer = b; g.gain.value = kind === 'door' ? 0.9 : 0.7;
+      s.buffer = b; g.gain.value = kind === 'door' || kind === 'door-open' ? 0.9 : 0.7;
       s.connect(g).connect(a.destination); s.start(a.currentTime + delayS);
       return;
     }
+    if (kind === 'door-open') return;
     loadSounds();
     if (kind === 'ring') for (const t of [0, 0.62]) { tone(988, delayS + t, 0.5, 0.18); tone(1319, delayS + t + 0.16, 0.6, 0.16); }
     else if (kind === 'done') { tone(784, delayS, 0.5, 0.16); tone(988, delayS + 0.12, 0.5, 0.15); tone(1175, delayS + 0.24, 0.8, 0.15); }
     // portière : pas de repli synthétique ici (l'ancien bruit était désagréable) ; le WAV arrive au prochain coup
+  }
+
+  // Portière comme sur le PC : ouverture, petit délai (le client monte ou descend), fermeture ; renvoie la fin (s)
+  const DOOR_GAP_S = 0.45;
+  function doorSeq(delayS = 0) {
+    const o = buffers['door-open'], d = buffers.door;
+    let t = delayS;
+    if (o) { sound('door-open', t); t += o.duration + DOOR_GAP_S; }
+    sound('door', t);
+    return t + (d ? d.duration : 0.5);
   }
 
   // ---------------------------------------------------------------- actions
@@ -143,16 +155,17 @@
     const prev = V;
     V = v;
     if (v.offer) expiresAt = Date.now() + v.offer.expiresIn;
-    // sons sur les transitions : sonnerie ; portière à la montée ; à la dépose, le client dit au revoir puis la portière
+    // sons sur les transitions : sonnerie ; portière à la montée ; à la dépose, le client dit au revoir (1,6 s) puis la
+    // portière (ouverture, délai, fermeture), puis le son de fin
     if (prev && v.phase !== lastPhase) {
       if (v.phase === 'request') sound('ring');
-      if (lastPhase === 'pickup' && v.phase === 'ride') sound('door');
-      if (lastPhase === 'ride' && v.phase === 'done' && v.last && !v.last.cancelled) { sound('door', 1.6); sound('done', 3.0); }
+      if (lastPhase === 'pickup' && v.phase === 'ride') doorSeq();
+      if (lastPhase === 'ride' && v.phase === 'done' && v.last && !v.last.cancelled) sound('done', Math.max(3.0, doorSeq(1.6) + 0.3));
     }
     if (prev && prev.ride && v.ride && prev.ride.id === v.ride.id) {
       const a = (prev.ride.clients || []).filter((c) => c.aboard).length, b = (v.ride.clients || []).filter((c) => c.aboard).length;
-      if (b > a && v.phase === 'ride' && lastPhase === 'ride') sound('door');                  // second client (course partagée)
-      else if (b < a && v.phase === 'ride') sound('door', 1.6);                                 // première dépose d'une course partagée
+      if (b > a && v.phase === 'ride' && lastPhase === 'ride') doorSeq();                       // second client (course partagée)
+      else if (b < a && v.phase === 'ride') doorSeq(1.6);                                       // première dépose d'une course partagée
     }
     lastPhase = v.phase;
     const rk = v.ride ? `${v.ride.id}|${v.ride.step}|${v.ride.hint}|${JSON.stringify(v.ride.ev)}|${v.ride.guided}` : '';

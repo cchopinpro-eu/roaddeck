@@ -7,7 +7,7 @@ RoadDeck VTC transforme une partie d'ETS2 (pensée pour la W124 sur la carte Îl
 | `server/vtc.js` | logique : demandes, courses spéciales, incidents, tarif, note, pourboire, comptes, persistance (`data/vtc.json`) |
 | `server/vtcprofiles.js` | profils de clients, prénoms, répliques (montée, en route, dépose, incidents), catégories |
 | `server/vtccareer.js` | XP, niveaux et paliers, note glissante, catégories, objectifs de la semaine, badges, records, réglages, migration v1 → v2 |
-| `server/vtcsounds.js` | sons (sonnerie, portière, fin) : synthèse, ou fichiers WAV déposés dans `server/sounds/vtc/` |
+| `server/vtcsounds.js` | sons (sonnerie, portière, fin) : vrais enregistrements de portière dans `server/sounds/vtc/` (CC0), synthèse en repli |
 | `server/vtcscreen.js` | dessins RDS1 : surimpression de l'écran GPS de la cabine, scène « téléphone » |
 | `server/index.js` | API `/api/vtc/*`, `/ingame/phone.txt`, diffusion WebSocket, voix et sons sur le PC |
 | `web/vtc.js`, `web/vtc.css` | page **VTC** de l'appli (dock) à onglets Course / Gains / Carrière / Historique, demande entrante plein écran |
@@ -127,9 +127,10 @@ Pas de clichés : les répliques ne s'appuient ni sur l'âge, ni sur le genre, n
 
 ### Voix et sons
 
-- **Ordre** à la montée : portière → bonjour du client → consigne du GPS ; à la dépose : au revoir du client → portière → bilan de l'appli. **Cause du client muet (corrigée)** : la première consigne du GPS après la montée est « urgente » et vidait toute la file de la voix PC, y compris la portière et la phrase du client mises juste avant. Les sons et répliques du client sont maintenant **protégés** (`keep`) : une consigne urgente passe devant les autres messages mais ne les efface plus. Vérifié par `vtc-sim --voix-test` (lecture à blanc, horodatée).
-- **Voix du client** distincte du GPS (Piper `siwis-medium`) : voix installées `upmc-medium#jessica`, `siwis-low` (femmes), `tom-medium`, `upmc-medium#pierre`, `gilles-low` (hommes), choisies par client ; timbre et débit variés par profil (pressé plus rapide, senior plus lent) par décalage de la fréquence d'échantillonnage (± 15 %). Aucune voix supplémentaire nécessaire.
-- **Portière** : synthèse soignée (déverrouillage, joint, claquement d'une berline sur modes 62 à 1 130 Hz, petite réverbération d'habitacle, volume aligné sur la voix). Pour un vrai enregistrement : déposer un WAV sous licence **CC0** dans `server/sounds/vtc/door.wav` (aussi `ring.wav`, `done.wav`), il remplace la synthèse au démarrage (PC et appli, `GET /api/vtc/sound/door.wav`). Rien n'est téléchargé automatiquement.
+- **Ordre** à la montée : ouverture de la portière → petit délai (0,45 s : le client s'installe) → fermeture → bonjour du client → consigne du GPS ; à la dépose : au revoir du client → ouverture → délai → fermeture → bilan de l'appli. Même enchaînement dans l'appli (WebAudio). **Cause du client muet (corrigée)** : la première consigne du GPS après la montée est « urgente » et vidait toute la file de la voix PC, y compris la portière et la phrase du client mises juste avant. Les sons et répliques du client sont maintenant **protégés** (`keep`) : une consigne urgente passe devant les autres messages mais ne les efface plus. Vérifié par `vtc-sim --voix-test` (lecture à blanc, horodatée).
+- **Voix du client** distincte du GPS (Piper `siwis-medium`), tirée par client et gardée toute la course (`server/vtcprofiles.js`, `clientVoice`) : femmes `upmc-medium#jessica`, `siwis-low` et 7 locuteurs de `mls-medium` (13658, 3060, 6381, 11875, 13611, 12899, 10620) ; hommes `tom-medium`, `upmc-medium#pierre`, `gilles-low` et 6 locuteurs de `mls-medium` (5525, 4699, 2825, 753, 10065, 1817). Timbre et débit variés par profil (pressé plus rapide, senior plus lent) par décalage de la fréquence d'échantillonnage (± 15 %).
+- **Choix des locuteurs mls** (07/12, 125 locuteurs, genre et qualité non documentés) : une phrase de client par locuteur, puis trois pour les 52 meilleurs, mesurées : hauteur moyenne F0 (hommes 94 à 122 Hz, femmes 163 à 221 Hz ; entre 125 et 160 Hz, genre ambigu : écarté), bruit de fond entre les mots (gardés : sous -55 dB), débit (gardés : 3,5 à 5,4 syllabes/s ; voix de référence 4,2 à 5,6), stabilité de la hauteur. Écartés : souffle ou fond audible (62, 1989, 27, 2776…), débit traînant (7150, 2033, 62) ou précipité (1243, 3270, 3204), hauteur instable (8582, 9242, 12512). Les voix MLS sont peu nombreuses côté hommes.
+- **Portière** : vrais enregistrements **CC0** (BigSoundBank, Joseph Sardin) livrés dans `server/sounds/vtc/` (détails : `server/sounds/vtc/LISEZMOI.md`, crédits : `THIRD_PARTY.md`) : `door-open.wav` (ouverture, n° 1524, 1,06 s) et `door.wav` (fermeture entendue **de l'intérieur**, n° 0655, 0,43 s). Mono 16 bits 48 kHz, fondus de 4 ms et 120 ms, niveau aligné sur la voix de Piper (puissance max sur 100 ms : 0,33 pour la fermeture comme une phrase, 0,21 pour l'ouverture, plus discrète ; crête -2,4 et -1 dBFS). Servis à l'appli par `GET /api/vtc/sound/door-open.wav` et `door.wav`. **Repli** : sans `door.wav`, la synthèse de `vtcsounds.js` (ouverture et fermeture en un seul son) ; `ring.wav` et `done.wav` peuvent aussi être déposés là. Rien n'est téléchargé automatiquement.
 
 ### Données et migration
 
@@ -145,7 +146,7 @@ Pas de clichés : les répliques ne s'appuient ni sur l'âge, ni sur le genre, n
 | `POST /api/vtc/request` | `{ kind?, profile?, category?, incident? }` | demande de test (PC seulement) |
 | `GET /api/vtc/heat` | | carte de chaleur `{ cell, cells: [[x, z, 0..1]], events, truck }` |
 | `GET /api/vtc/history` | | historique complet |
-| `GET /api/vtc/sound/(ring\|door\|done).wav` | | sons |
+| `GET /api/vtc/sound/(ring\|door-open\|door\|done).wav` | | sons |
 
 L'état (`GET /api/vtc`) gagne : `offer.kind/category/clients/stops/booking`, `ride.kind/category/clients/stops/next/incident/line/presse/jam/booking`, `week`, `career`, `finance`, `service`, `events`, `demand`, `bookings`, `onBreak`.
 
@@ -209,7 +210,8 @@ node tools/vtc-sim.js --sans-warnings           # télémétrie sans feux de dé
 node tools/vtc-sim.js --garder --attente 12     # puis http://127.0.0.1:8095/#vtc pour voir l'appli
 node tools/vtc-sim.js --scenario tout           # normal, presse, partagee, reservation, touriste, longue, malade,
                                                 # destination, absent, objet, bouchon, carburant, niveau
-node tools/vtc-sim.js --voix-test               # voix PC à blanc : vérifie portière -> bonjour -> GPS, au revoir -> portière
+node tools/vtc-sim.js --voix-test               # voix PC à blanc : ouverture -> fermeture -> bonjour -> GPS, au revoir -> portière
+node test/vtcsounds.js                          # sons de portière (format, niveau), séquence, voix des clients
 node test/vtc.js                                # tests (aussi dans node test/ci.js)
 ```
 

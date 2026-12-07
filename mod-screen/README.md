@@ -56,7 +56,8 @@ L'écran de cabine est petit et vu de loin : environ 300 px de large sur un écr
 
 - bandeau de manœuvre sur une seule carte, environ deux fois plus grand : pictogramme de 118 px (72 avant), distance jusqu'à 84 px (46), consigne jusqu'à 40 px (23), avec la direction si elle tient ;
 - pas de bandes « Direction » ni « puis » ;
-- une seule ligne d'informations sous le camion : distance restante · heure d'arrivée (heure du jeu, ou durée si le jeu ne la donne pas) ; rien sans guidage ;
+- un bandeau d'informations en bas de la zone sûre, aux couleurs du thème de la carte (clair de jour, sombre de nuit) : vitesse et panneau de limitation à gauche ; heure d'arrivée (heure du jeu) et distance restante à droite, ou l'heure du jeu sans guidage. Pendant une course VTC, il laisse la place au bandeau de la course (client, prix, destination, heure d'arrivée) ;
+- aucun texte sous 26 px (texture de 1024), en Semibold ou Bold ; même règle à 30 px pour le téléphone, qui suit le même thème jour / nuit (`server/cabin-ui.js`) ;
 - carte rapprochée (× 1,6 sur voie rapide, × 1,8 ailleurs), sans jamais sortir la prochaine manœuvre de la vue ; camion un peu plus haut (61,5 % de la texture) ;
 - routes, itinéraire, camion et repères environ 1,4 fois plus épais ;
 - tout reste dans la zone sûre.

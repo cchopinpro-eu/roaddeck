@@ -181,23 +181,20 @@ function handle(pathname, req, res) {
 
 // ------------------------------------------------------------------ écran neutre du téléphone en cabine
 // (pack VTC désactivé : /ingame/phone.txt garde un écran, sans rien de VTC). Format RDS1 : voir server/ingame.js.
-function phoneOff(W = 512, H = 1024, x = {}) {
-  const k = W / 512;
-  const f1 = (v) => (Math.round(v * 10) / 10).toString();
-  const col = { bg: '0a0b0dff', text: 'f4f6f8ff', text2: 'a4acb7ff', text3: '6b7380ff', accent: 'ff8a1eff', ink: '1f1000ff' };
-  const out = [`RDS1 ${W} ${H} ${x.seq || 1}`, `F ${col.bg}`];
+function phoneOff(W = 512, H = 1008, x = {}) {
+  // même thème jour / nuit et même style que les autres écrans du téléphone (server/cabin-ui.js)
+  const UI = require('./cabin-ui');
+  const f = UI.phoneFrame(W, H, { ...x, theme: UI.themeOf(x), gameTime: 0 }, null);   // l'heure est affichée en grand, pas dans la barre d'état
+  const { out, p, k } = f;
   const m = Math.floor(+x.gameTime || 0) % 1440;
   const hh = x.gameTime > 0 ? `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}` : '';
-  if (hh) out.push(`T ${col.text} ${f1(96 * k)} 8 c 0 ${f1(H * 0.22)} ${W} ${f1(120 * k)} ${hh}`);
-  const s = 120 * k, cx = W / 2, cy = H * 0.5;
-  out.push(`R ${col.accent} ${f1(cx - s / 2)} ${f1(cy - s / 2)} ${f1(s)} ${f1(s)} ${f1(32 * k)}`);
-  const pts = [[0, -34], [26, 32], [0, 18], [-26, 32]].map(([a, b]) => `${f1(cx + a * k)} ${f1(cy + b * k)}`).join(' ');
-  out.push(`P ffffffff 4 ${pts}`);
-  out.push(`T ${col.text} ${f1(30 * k)} 8 c 0 ${f1(cy + s / 2 + 22 * k)} ${W} ${f1(44 * k)} RoadDeck`);
-  out.push(`T ${col.text3} ${f1(18 * k)} 6 c 0 ${f1(cy + s / 2 + 66 * k)} ${W} ${f1(30 * k)} Écran de bord`);
-  out.push(`R ffffff55 ${f1(W / 2 - 70 * k)} ${f1(H - 18 * k)} ${f1(140 * k)} ${f1(6 * k)} ${f1(3 * k)}`);
-  out.push('E');
-  return out.join('\n') + '\n';
+  if (hh) out.push(UI.T(p.tx, 120 * k, 8, 'c', 0, H * 0.16, W, 140 * k, hh));
+  const s = 132 * k, cx = W / 2, cy = H * 0.5;
+  out.push(UI.R(p.accent, cx - s / 2, cy - s / 2, s, s, 34 * k));
+  out.push(UI.P(p.accentInk, [[0, -38], [29, 36], [0, 20], [-29, 36]].flatMap(([a, b]) => [cx + a * k, cy + b * k])));
+  out.push(UI.T(p.tx, 44 * k, 8, 'c', 0, cy + s / 2 + 24 * k, W, 58 * k, 'RoadDeck'));
+  out.push(UI.T(p.tx2, 32 * k, 6, 'c', 0, cy + s / 2 + 84 * k, W, 44 * k, 'Écran de bord'));
+  return f.end();
 }
 
 // ------------------------------------------------------------------ démarrage

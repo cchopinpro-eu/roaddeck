@@ -123,7 +123,7 @@ for (let k = 0; k < 50; k++) step(100);
 ok(L.phase === 'route' && L.tour.parcels.every((p) => p.state === 'aboard') && guidance.dest && guidance.dest.source === 'livreur' && /Colis 1\/4/.test(guidance.dest.name), `colis chargés, guidage vers ${guidance.dest && guidance.dest.name}`);
 ok(/Colis chargés. Premier arrêt/.test(said.join(' | ')) && /fragile/.test(said[said.length - 1]), `annonce du premier arrêt : « ${said[said.length - 1]} »`);
 sc = checkScene(screen.livreurScene(L.view(t), 512, 1024, { snap: guidance.snapshot(), gameTime: gameMin }), 512, 1024);
-ok(sc.bad === 0 && sc.texts.some((x) => /LIVRAISON 1 \/ 4/.test(x)), 'scène téléphone (en tournée) valide');
+ok(sc.bad === 0 && sc.texts.some((x) => /LIVRAISON 1 \/ 4/i.test(x)), 'scène téléphone (en tournée) valide');
 
 // premier arrêt (fragile) : un freinage brusque en route
 let braked = false;
