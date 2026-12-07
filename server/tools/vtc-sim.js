@@ -14,7 +14,8 @@
 //     --sans-warnings        télémétrie sans canal « feux de détresse » (ancien plugin) : repli arrêt de 5 s
 //     --scenes <dossier>     enregistre /ingame/scene.txt et /ingame/phone.txt à chaque étape (aperçus hooktest.exe)
 //     --voix-test            voix PC « à blanc » : Piper réel, rien sur les haut-parleurs ; vérifie l'ordre
-//                            portière -> bonjour du client -> GPS, et au revoir -> portière -> bilan
+//                            ouverture -> délai -> fermeture -> bonjour du client -> GPS, et au revoir -> ouverture ->
+//                            fermeture -> bilan
 //     --voix                 voix et sons sur les haut-parleurs du PC (ROADDECK_PCVOICE=1)
 //     --garder               laisse le serveur de test tourner à la fin (Ctrl+C pour quitter)
 // Code de sortie 0 si toutes les vérifications passent.
@@ -269,19 +270,30 @@ async function ride(name, rq, o = {}) {
 function checkVoiceOrder() {
   if (!VOICE_TEST) return;
   const T = voiceTrace.map((x) => x.text);
-  const door = T.map((t, i) => (/vtc-door/.test(t) ? i : -1)).filter((i) => i >= 0);
-  check(door.length >= 2, `portière jouée ${door.length} fois`);
-  // montée : portière puis le client (« Bonjour… »), avant toute consigne du GPS
+  // portière = fermeture (door.wav, ou la synthèse vtc-door-v*.wav) ; ouverture (door-open.wav) juste avant si présente
+  const isClose = (t) => /\[son\] (vtc-door-v\d+|door)(-v\d+)?(-r\d+)?\.wav$/.test(t || '');
+  const isOpen = (t) => /\[son\] door-open(-v\d+)?\.wav$/.test(t || '');
+  const door = T.map((t, i) => (isClose(t) ? i : -1)).filter((i) => i >= 0);
+  const opens = T.filter(isOpen).length;
+  check(door.length >= 2, `portière jouée ${door.length} fois (ouverture ${opens} fois)`);
+  if (opens) check(door.every((i) => isOpen(T[i - 1])), 'chaque fermeture suit une ouverture (ouverture -> délai -> fermeture)');
+  const first = (i) => (isOpen(T[i - 1]) ? i - 1 : i);   // début de la séquence de portière
+  // montée : (ouverture,) fermeture puis le client (« Bonjour… »), avant toute consigne du GPS
   const boardI = door.find((i) => /^(Bonjour|Salut|Bonsoir)/.test(T[i + 1] || ''));
-  check(boardI != null, `montée : portière -> « ${boardI != null ? T[boardI + 1] : '?'} »`);
-  // descente : le client dit au revoir, puis la portière, puis le bilan
-  const dropI = door.find((i) => /merci|revoir|nuit|journée|pile|impeccable|parfait|génial|bon,|je vais|trajet|super/i.test(T[i - 1] || '') && /Course terminée/.test(T[i + 1] || ''));
-  check(dropI != null, `descente : « ${dropI != null ? T[dropI - 1] : '?'} » -> portière -> « ${dropI != null ? T[dropI + 1].slice(0, 40) : '?'}… »`);
+  check(boardI != null, `montée : ${boardI != null && isOpen(T[boardI - 1]) ? 'ouverture -> ' : ''}fermeture -> « ${boardI != null ? T[boardI + 1] : '?'} »`);
+  if (boardI != null && isOpen(T[boardI - 1])) {
+    const pause = voiceTrace[boardI].t - voiceTrace[boardI - 1].t - voiceTrace[boardI - 1].ms;
+    const occ = voiceTrace[boardI].t - voiceTrace[boardI - 1].t;
+    check(occ >= 1300 && occ < 2600, `montée : la fermeture suit l'ouverture de ${occ} ms (délai de montée compris, ${pause} ms après la fin annoncée)`);
+  }
+  // descente : le client dit au revoir, puis (ouverture,) fermeture, puis le bilan
+  const dropI = door.find((i) => /merci|revoir|nuit|journée|pile|impeccable|parfait|génial|bon,|je vais|trajet|super/i.test(T[first(i) - 1] || '') && /Course terminée/.test(T[i + 1] || ''));
+  check(dropI != null, `descente : « ${dropI != null ? T[first(dropI) - 1] : '?'} » -> ${dropI != null && isOpen(T[dropI - 1]) ? 'ouverture -> ' : ''}fermeture -> « ${dropI != null ? T[dropI + 1].slice(0, 40) : '?'}… »`);
   // pas de chevauchement : chaque lecture commence après la fin de la précédente
   // aucun son de portière ni réplique de client coupé (une consigne urgente du GPS peut couper la sonnerie ou une
   // pré-annonce du GPS : c'est voulu, la lecture précédente s'arrête net)
   const prot = new Set();
-  for (const i of door) { prot.add(i); if (/^(Bonjour|Salut|Bonsoir)/.test(T[i + 1] || '')) prot.add(i + 1); if (i > 0 && !/^(Dans|Tournez|Course|Vous|Destination|Prenez|Restez|Au |Serrez|Continuez)/.test(T[i - 1])) prot.add(i - 1); }
+  for (const i of door) { prot.add(i); if (isOpen(T[i - 1])) prot.add(i - 1); if (/^(Bonjour|Salut|Bonsoir)/.test(T[i + 1] || '')) prot.add(i + 1); const j = first(i); if (j > 0 && !/^(Dans|Tournez|Course|Vous|Destination|Prenez|Restez|Au |Serrez|Continuez)/.test(T[j - 1])) prot.add(j - 1); }
   const over = [];
   for (let i = 1; i < voiceTrace.length; i++) if (prot.has(i - 1) && voiceTrace[i].t < voiceTrace[i - 1].t + voiceTrace[i - 1].ms - 30) over.push(`« ${voiceTrace[i - 1].text.slice(0, 30)} » (${voiceTrace[i - 1].ms} ms) / « ${voiceTrace[i].text.slice(0, 30)} » ${voiceTrace[i].t - voiceTrace[i - 1].t} ms après`);
   check(over.length === 0, `portière et répliques du client jamais coupées (${voiceTrace.length} lectures)${over.length ? ' : ' + over.slice(0, 3).join(' ; ') : ''}`);

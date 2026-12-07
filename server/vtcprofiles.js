@@ -208,4 +208,32 @@ function placeTags(name) {
   return tags;
 }
 
-module.exports = { NAMES, SENIOR_NAMES, PROFILES, LINES, INCIDENT_LINES, LOST_ITEMS, CATEGORIES, KINDS, placeTags };
+// ------------------------------------------------------------------ voix des clients (Piper, voix PC)
+// Voix installées autres que celle du GPS, selon le genre du prénom ; chaque client garde la même (numéro c.voice tiré à
+// la création du client, 0..999) pendant toute sa course. Locuteurs de fr_FR-mls-medium (125 au total) retenus le
+// 07/12 sur trois phrases tests chacun : bruit de fond entre les mots sous -55 dB, débit de 3,5 à 5,4 syllabes/s,
+// hauteur stable ; genre d'après la hauteur moyenne F0 (hommes 94 à 122 Hz, femmes 163 à 221 Hz). Écartés : souffle ou
+// bruit de fond audible, débit traînant (< 3,4 syll./s) ou précipité (> 5,7), hauteur instable.
+const MLS = (n) => `fr_FR-mls-medium#${n}`;
+const CLIENT_VOICES = {
+  f: ['fr_FR-upmc-medium#jessica', 'fr_FR-siwis-low', ...[13658, 3060, 6381, 11875, 13611, 12899, 10620].map(MLS), 'fr_FR-siwis-medium'],
+  m: ['fr_FR-tom-medium', 'fr_FR-upmc-medium#pierre', 'fr_FR-gilles-low', ...[5525, 4699, 2825, 753, 10065, 1817].map(MLS)],
+};
+// Débit (et hauteur) par profil : le WAV est relu un peu plus lent ou plus vite (pcvoice.prepare)
+const CLIENT_RATE = { senior: 0.93, presse: 1.06, business: 0.98, etudiant: 1.04, soiree: 1.02, famille: 1.0, touriste: 1.01, classique: 1.0 };
+// Voix d'un client : v = { g, v, p } (genre, numéro, profil) ; has(id) : voix installée ; gps : voix du GPS (évitée).
+// Renvoie { voice, rate, keep } (voice absente : aucune voix installée, celle du GPS est relue décalée)
+function clientVoice(v, has, gps) {
+  if (!v) return null;
+  let pool = (CLIENT_VOICES[v.g] || CLIENT_VOICES.f).filter((id) => has(id));
+  const others = pool.filter((id) => id !== gps);
+  if (others.length) pool = others;
+  const n = v.v >>> 0;
+  const voice = pool.length ? pool[n % pool.length] : undefined;
+  let rate = (CLIENT_RATE[v.p] || 1) + ((n % 7) - 3) * 0.012;
+  // même voix que le GPS (aucune autre installée) : timbre nettement décalé
+  if (!voice || voice === gps) rate = rate >= 1 ? Math.max(rate, 1.08) : Math.min(rate, 0.92);
+  return { voice, rate: Math.round(rate * 100) / 100, keep: true };
+}
+
+module.exports = { CLIENT_VOICES, CLIENT_RATE, clientVoice, NAMES, SENIOR_NAMES, PROFILES, LINES, INCIDENT_LINES, LOST_ITEMS, CATEGORIES, KINDS, placeTags };

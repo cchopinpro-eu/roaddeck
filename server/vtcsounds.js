@@ -1,11 +1,17 @@
 'use strict';
-// RoadDeck VTC : sons courts (sonnerie de demande, portière, fin de course), synthétisés ici (aucun fichier tiers).
+// RoadDeck VTC : sons courts (sonnerie de demande, portière, fin de course).
 //
-// Un fichier déposé dans server/sounds/vtc/<nom>.wav (WAV PCM 16 bits, mono ou stéréo) REMPLACE le son synthétisé :
-// door.wav (portière : ouverture puis fermeture, ~1,5 s), ring.wav (demande), done.wav (fin de course).
-// Voir docs/vtc.md (« Sons ») : prendre un enregistrement CC0, l'écouter, le couper et le normaliser (-3 dBFS crête).
+// Portière : VRAIS enregistrements CC0 livrés avec RoadDeck (server/sounds/vtc/, voir LISEZMOI.md et THIRD_PARTY.md) :
+//   door-open.wav : ouverture (poignée, pêne, porte qui s'ouvre), ~1,05 s ;
+//   door.wav      : fermeture entendue depuis l'habitacle, ~0,43 s.
+// À la montée : ouverture, petit délai (le client s'installe), fermeture, puis « Bonjour… » ; à la descente :
+// « Merci… », ouverture, fermeture. Les autres sons (ring.wav, done.wav) sont synthétisés ici, sauf fichier déposé.
 //
-// Portière (« door ») : enregistrement imité d'une berline, entendue DE L'INTÉRIEUR de l'habitacle :
+// Un fichier server/sounds/vtc/<nom>.wav (WAV PCM 16 bits) REMPLACE le son synthétisé. Repli si door.wav manque : la
+// synthèse ci-dessous (ouverture ET fermeture en un seul son de ~1,75 s) ; door-open.wav n'a pas de synthèse (sans lui,
+// seule la portière « door » est jouée).
+//
+// Repli « door » (synthèse) : enregistrement imité d'une berline, entendue DE L'INTÉRIEUR de l'habitacle :
 //   1. poignée et pêne qui se libèrent (deux déclics métalliques secs : modes amortis 1,2 à 5 kHz) ;
 //   2. ouverture : joint qui se décolle (petit « pop » grave) et souffle d'air filtré ;
 //   3. le passager s'installe (frottement de tissu très discret) ;
@@ -185,16 +191,28 @@ function synth(kind, rate = 44100) {
 const SOUNDS_DIR = path.join(__dirname, 'sounds', 'vtc');
 const VERSION = 2;   // change quand la synthèse change (régénère le cache)
 
-// Fichiers des sons : server/sounds/vtc/<nom>.wav s'il existe (son fourni), sinon WAV synthétisé dans dir (cache)
+// Fichiers des sons : server/sounds/vtc/<nom>.wav s'il existe (son fourni), sinon WAV synthétisé dans dir (cache).
+// « door-open » : fichier seulement (absent : pas d'entrée, la synthèse de « door » contient déjà l'ouverture).
+const NAMES = ['ring', 'door-open', 'door', 'done'];
 function soundFiles(dir) {
   const files = {};
-  for (const k of ['ring', 'door', 'done']) {
+  for (const k of NAMES) {
     const own = path.join(SOUNDS_DIR, `${k}.wav`);
     if (fs.existsSync(own)) { files[k] = own; continue; }
+    if (k === 'door-open') continue;
     const f = path.join(dir, `vtc-${k}-v${VERSION}.wav`);
     try { if (!fs.existsSync(f)) { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(f, synth(k)); } files[k] = f; } catch {}
   }
   return files;
 }
 
-module.exports = { synth, soundFiles, doorSamples, normalize, SOUNDS_DIR };
+// Sons d'une montée ou d'une descente, dans l'ordre : ouverture puis fermeture (vrais fichiers) ; si door.wav manque,
+// la synthèse de « door » contient déjà l'ouverture : elle est jouée seule
+const isOwn = (f) => !!f && path.dirname(f) === SOUNDS_DIR;
+function doorSequence(files) { return files && isOwn(files['door-open']) && isOwn(files.door) ? ['door-open', 'door'] : ['door']; }
+// Petit délai après l'ouverture (le client monte ou descend), avant la fermeture
+const DOOR_GAP_MS = 450;
+// Étapes d'une portière pour la voix PC : [{ name, file, afterMs }] dans l'ordre de lecture
+function doorSteps(files) { return doorSequence(files).map((name) => ({ name, file: files[name], afterMs: name === 'door-open' ? DOOR_GAP_MS : 0 })); }
+
+module.exports = { synth, soundFiles, doorSequence, doorSteps, doorSamples, normalize, SOUNDS_DIR, NAMES, DOOR_GAP_MS };

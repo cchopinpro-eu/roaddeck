@@ -133,7 +133,7 @@ const labels = JSON.parse(fs.readFileSync(path.join(MAP_DIR, 'idf', 'labels.json
   // voies dans la scène en jeu
   const man = g.route.maneuvers[ri];
   const cmds = ingame.afterBanner({ man, manDist: 300, snap: { st: 'ok' }, x: 100, y: 200, w: 600, k: 1, big: true });
-  ok(cmds.length > man.lanes.n && cmds[0].startsWith('R ') && cmds.some((c) => c.includes('59616cff')) && cmds.some((c) => c.includes('ffffffff')), `écran en jeu : bande de ${man.lanes.n} voies (${cmds.length} commandes)`);
+  ok(cmds.length > man.lanes.n && cmds[0].startsWith('R ') && cmds.some((c) => c.includes(gpspro.LANE_OFF)) && cmds.some((c) => c.includes('ffffffff')), `écran en jeu : bande de ${man.lanes.n} voies (${cmds.length} commandes)`);
   ok(!ingame.afterBanner({ man, manDist: 3000, snap: { st: 'ok' }, x: 0, y: 0, w: 600, k: 1 }).length && !ingame.afterBanner({ man, manDist: 300, snap: { st: 'off' }, x: 0, y: 0, w: 600, k: 1 }).length, 'écran en jeu : rien loin de la manœuvre ni hors itinéraire');
   packOn = false;
   ok(!JSON.parse(JSON.stringify(g.routeMessage())).gp && g.quickOff() === false && !ingame.afterBanner({ man, manDist: 300, snap: { st: 'ok' }, x: 0, y: 0, w: 600, k: 1 }).length, 'pack coupé : ni numéros, ni voies en jeu, ni détection rapide');

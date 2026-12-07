@@ -176,7 +176,7 @@ ok(v3.today.rides === 1 && v3.today.earnings === v3.last.total && v3.totals.ride
 sceneAt('fin');
 if (OUT) fs.writeFileSync(path.join(OUT, 'vtc_view_fin.json'), JSON.stringify(v3));
 const ph2 = checkScene(vtcscreen.phoneScene(v3, 512, 1024, {}), 512, 1024);
-ok(ph2.bad === 0 && ph2.texts.some((x) => /TERMIN/.test(x)), 'scène téléphone (fin) valide');
+ok(ph2.bad === 0 && ph2.texts.some((x) => /TERMIN/i.test(x)), 'scène téléphone (fin) valide');
 const saved = JSON.parse(fs.readFileSync(tmp, 'utf8'));
 ok(saved.history.length === 1 && saved.totals.rides === 1, 'historique et gains persistés (data/vtc.json)');
 
@@ -427,7 +427,7 @@ truck.x = START.x; truck.z = START.z; truck.v = 0;
   ok(night.events.some((e) => e.id === 'venue'), `événement du soir : ${night.events.map((e) => `${e.label} (${e.detail})`).join(', ')}`);
   ok(!vtc3._context({ ...st(), rain: null }, t).events.some((e) => e.id === 'pluie') && vtc3._context({ ...st(), rain: 0.8 }, t).events.some((e) => e.id === 'pluie'), 'pluie : seulement si la télémétrie la donne');
   const sc = checkScene(vtcscreen.phoneScene({ ...v, phase: 'idle', offer: null, ride: null }, 512, 1008, {}), 512, 1008);
-  ok(sc.bad === 0 && sc.texts.some((x) => /OBJECTIFS/.test(x)), 'scène téléphone (attente, objectifs) valide');
+  ok(sc.bad === 0 && sc.texts.some((x) => /OBJECTIFS/i.test(x)), 'scène téléphone (attente, objectifs) valide');
   if (OUT) { fs.writeFileSync(path.join(OUT, 'vtc_view_v2.json'), JSON.stringify(v)); fs.writeFileSync(path.join(OUT, 'vtc_heat.json'), JSON.stringify(h)); }
 }
 curVtc = null;

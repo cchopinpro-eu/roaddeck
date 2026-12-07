@@ -172,10 +172,12 @@ class PcVoice {
     return true;
   }
   // Son court (WAV PCM 16 bits : sonnerie, portière), dans la même file d'attente ; urgent : avant les annonces en
-  // attente ; opts.keep : protégé comme une réplique de client (porte -> « Bonjour ! » -> consigne du GPS)
+  // attente ; opts.keep : protégé comme une réplique de client (porte -> « Bonjour ! » -> consigne du GPS) ;
+  // opts.after : silence en plus après ce son, en ms (portière ouverte : le client monte avant la fermeture)
   sound(file, urgent, opts = {}) {
     if (!this.active || !this.isLive() || !file) return false;
-    const job = { text: `[son] ${path.basename(file)}`, file: this.prepare(file), keep: !!opts.keep };
+    const after = Math.max(0, Math.min(3000, Math.round(+opts.after || 0)));
+    const job = { text: `[son] ${path.basename(file)}`, file: this.prepare(file), keep: !!opts.keep, after };
     job.file.catch(() => {});
     if (urgent) this.queue.unshift(job); else this.queue.push(job);
     this.pump();
@@ -226,11 +228,11 @@ class PcVoice {
         if (!mine()) return;
         await this.player.play(file);
         if (!mine()) return;
-        if (this.trace) this.trace(job.text, ms);
+        if (this.trace) this.trace(job.text, ms, job.after || 0);
         this.stats.spoken++;
         this.stats.last = job.text;
         this.stats.lastAt = new Date().toISOString();
-        await new Promise((r) => { this.wake = r; this.timer = setTimeout(r, ms + GAP_MS); });
+        await new Promise((r) => { this.wake = r; this.timer = setTimeout(r, ms + GAP_MS + (job.after || 0)); });
         this.wake = null;
       })
       .catch((e) => {

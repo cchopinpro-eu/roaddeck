@@ -810,8 +810,14 @@ struct Renderer {
         // l'image est calculée pour la taille demandée ; si l'en-tête annonce autre chose, on met à l'échelle
         float sw = float(w), sh = float(h);
         sscanf_s(scene.c_str() + 5, "%f %f", &sw, &sh);
+        // drapeau « MX » sur la ligne d'en-tête : image retournée gauche-droite (écran de véhicule de mod en miroir)
+        const size_t eol = scene.find('\n');
+        const std::string head = scene.substr(0, eol == std::string::npos ? scene.size() : eol);
+        const bool mirrorX = head.find(" MX") != std::string::npos;
         rt->BeginDraw();
-        rt->SetTransform(D2D1::Matrix3x2F::Scale(sw > 0 ? w / sw : 1.f, sh > 0 ? h / sh : 1.f));
+        D2D1::Matrix3x2F m = D2D1::Matrix3x2F::Scale(sw > 0 ? w / sw : 1.f, sh > 0 ? h / sh : 1.f);
+        if (mirrorX) m = m * D2D1::Matrix3x2F(-1.f, 0.f, 0.f, 1.f, float(w), 0.f);
+        rt->SetTransform(m);
         rt->Clear(D2D1::ColorF(0.08f, 0.09f, 0.11f, 1.f));
         int count = 0;
         std::vector<float> pts;

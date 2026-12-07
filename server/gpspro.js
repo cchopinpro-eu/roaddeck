@@ -93,6 +93,7 @@ function laneIcon(m, used, a) {
   const A = Math.abs(a);
   return { type: A < 15 ? 'straight' : A < 50 ? 'slight-' + side(a) : A < 125 ? side(a) : 'sharp-' + side(a) };
 }
+const LANE_BG = '085a3cff', LANE_OFF = '8fbba9ff';   // fond de la bande, voie à ne pas prendre (blanc : à prendre)
 function ingameLanes(o) {
   const m = o.man, snap = o.snap;
   const L = m && m.lanes;
@@ -103,13 +104,14 @@ function ingameLanes(o) {
   const k = o.k, gap = (o.big ? 8 : 6) * k;
   const h = (o.big ? 80 : 64) * k, lw = Math.min((o.big ? 100 : 80) * k, (o.w - 24 * k) / L.n);
   const W = lw * L.n + 24 * k, x0 = o.x + (o.w - W) / 2, y0 = o.y + gap;
-  const out = [`R 11161aff ${f1(x0)} ${f1(y0)} ${f1(W)} ${f1(h)} ${f1(16 * k)}`];
+  // bande vert sombre dans le prolongement du bandeau de manœuvre (lisible sur la carte de jour comme de nuit)
+  const out = [`R ${LANE_BG} ${f1(x0)} ${f1(y0)} ${f1(W)} ${f1(h)} ${f1(16 * k)}`];
   for (let j = 0; j < L.n; j++) {
     const cx = x0 + 12 * k + j * lw;
     if (j) for (let yy = y0 + 10 * k; yy < y0 + h - 10 * k; yy += 14 * k) out.push(`L ffffff47 ${f1(3 * k)} 2 ${f1(cx)} ${f1(yy)} ${f1(cx)} ${f1(Math.min(yy + 8 * k, y0 + h - 10 * k))}`);
     const is = Math.min(lw - 8 * k, h - 10 * k);
     const ic = laneIcon(m, L.use[j], L.ang && Number.isFinite(L.ang[j]) ? L.ang[j] : 0);
-    out.push(...maneuverIcon(ic, cx + (lw - is) / 2, y0 + (h - is) / 2, is, L.use[j] ? 'ffffffff' : '59616cff', '11161aff'));
+    out.push(...maneuverIcon(ic, cx + (lw - is) / 2, y0 + (h - is) / 2, is, L.use[j] ? 'ffffffff' : LANE_OFF, LANE_BG));
   }
   return out;
 }
@@ -223,4 +225,4 @@ function init(ctx) {
   return module.exports;
 }
 
-module.exports = { init, handle, routeInfo: (r) => routeInfo(r), searchIndex: () => searchIndex(), ingameLanes, PACK };
+module.exports = { LANE_OFF, init, handle, routeInfo: (r) => routeInfo(r), searchIndex: () => searchIndex(), ingameLanes, PACK };

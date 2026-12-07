@@ -126,7 +126,7 @@ const req = (method, p, body) => new Promise((res, rej) => {
     ok(g.json.discord && g.json.discord.clientId === '', 'GET /api/modules : état Discord');
 
     const ph1 = await req('GET', '/ingame/phone.txt?w=512&h=1008');
-    ok(ph1.status === 200 && /RoadDeck VTC/.test(ph1.txt), 'téléphone en cabine : appli VTC (pack actif)');
+    ok(ph1.status === 200 && / (Hors ligne|En ligne|En pause)$/m.test(ph1.txt) && !/Écran de bord/.test(ph1.txt), 'téléphone en cabine : appli VTC (pack actif)');
 
     let p = await req('POST', '/api/modules', { id: 'vtc', on: false });
     ok(p.status === 200 && p.json.ok && p.json.modules.find((m) => m.id === 'vtc').on === false, 'POST /api/modules {vtc, false}');

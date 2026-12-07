@@ -148,8 +148,8 @@ for (const sc of SCENES) {
     (sc.free ? '' : `, itinéraire ${routeOk ? 'dessiné' : 'ABSENT'}${bedOk ? ' dans sa chaussée' : ' SANS CHAUSSÉE'}, virage max ${maxTurn.toFixed(0)}° par sommet`));
 }
 
-// 3 bis. « Grande lisibilité » (défaut) : textes deux fois plus grands, tout dans la zone sûre, une seule ligne
-// d'informations (distance restante · heure d'arrivée) ; mode détaillé (lisible=0) inchangé
+// 3 bis. « Grande lisibilité » (défaut) : textes deux fois plus grands, tout dans la zone sûre, un bandeau
+// d'informations (vitesse, heure d'arrivée, distance restante) ; mode détaillé (lisible=0) inchangé
 {
   const SAFE = { x0: W * 0.25, x1: W * 0.75, y0: H * 0.29, y1: H * 0.71 };
   const texts = (scene) => scene.split('\n').filter((l) => l.startsWith('T ')).map((l) => {
@@ -161,11 +161,13 @@ for (const sc of SCENES) {
     const inSafe = bigT.every((t) => t.x >= SAFE.x0 - 0.5 && t.x + t.w <= SAFE.x1 + 0.5 && t.y >= SAFE.y0 - 0.5 && t.y + t.h <= SAFE.y1 + 0.5);
     const maxBig = Math.max(...bigT.map((t) => t.size)), maxSmall = Math.max(...smallT.map((t) => t.size));
     const consigne = bigT.find((t) => t.size >= 30 && t.size <= 40 && t.y < SAFE.y0 + 160 && t.x > SAFE.x0 + 120);   // 2e ligne du bandeau
-    const info = bigT.filter((t) => /^[\d,]+ k?m · \d\d:\d\d$/.test(t.text));
-    ok(inSafe && maxBig >= 1.7 * maxSmall && consigne && info.length === 1 && bigT.length <= 4 &&
+    // bandeau d'informations : vitesse, heure d'arrivée, distance restante ; aucun texte sous 26 px
+    const info = bigT.filter((t) => /^\d\d:\d\d$/.test(t.text) || t.text === 'Reste' || t.text === 'km/h');
+    const minSize = Math.min(...bigT.map((t) => t.size));
+    ok(inSafe && maxBig >= 1.7 * maxSmall && consigne && info.length === 3 && bigT.length <= 9 && minSize >= 26 &&
       !bigT.some((t) => /^(Direction|Puis|puis)/.test(t.text)),
       `grande lisibilité « ${sc.name} » : distance ${maxBig} px (détaillé ${maxSmall}), consigne « ${consigne && consigne.text} » ${consigne && consigne.size} px, ` +
-      `infos « ${info.map((t) => t.text).join(' | ')} », ${bigT.length} textes${inSafe ? '' : ', HORS ZONE SÛRE'}`);
+      `infos « ${info.map((t) => t.text).join(' | ')} », ${bigT.length} textes (${minSize} px au moins)${inSafe ? '' : ', HORS ZONE SÛRE'}`);
   }
   // réglages : ?lisible=0 (roaddeck_screen.ini) ou réglage de l'appli désactivent le mode
   let prefBig = true;

@@ -59,10 +59,15 @@
   };
   // Variante de l'écran de la cabine : encore plus contrastée (petit écran, image assombrie par le moteur du jeu)
   const CABIN = {
-    nuit: { bg: '#161c28', area: ['#1f2735', '#1e2634', '#283244', '#19302a', '#143458'],
+    nuit: { bg: '#161c28', area: ['#1f2735', '#1e2634', '#283244', '#19302a', '#143458'], quarter: '#c3ccd8', plate: 'rgba(22,29,40,0.92)',
       road: { 1: '#98bbf5', 2: '#98bbf5', 3: '#e6ebf2', 4: '#b3bccb', 5: '#949eae', 6: '#6a7384' },
       casing: { 1: '#1a2f52', 2: '#1a2f52', 3: '#080b10', 4: '#080b10', 5: '#080b10', 6: '#0b0f15' } },
-    jour: { casing: { 1: '#3f63a0', 2: '#3f63a0', 3: '#6f7b8f', 4: '#8892a2', 5: '#9aa3b0', 6: '#aab2bd' } },
+    // jour : fond clair franc (pas blanc), eau nettement plus claire que les voies rapides (bleu soutenu bordé de bleu
+    // marine : plus de confusion avec un fleuve), rues blanches aux liserés foncés, végétation plus verte
+    jour: { bg: '#eceee8', area: ['#e1e3dd', '#e3e4de', '#d2d5ce', '#c3e0ae', '#9ccff4'],
+      road: { 1: '#6f96ea', 2: '#6f96ea', 3: '#ffffff', 4: '#ffffff', 5: '#fcfcfc', 6: '#f3f4f6' },
+      casing: { 1: '#22418a', 2: '#22418a', 3: '#4f5a6c', 4: '#6c7687', 5: '#838c9a', 6: '#99a1ad' },
+      text: '#121821', quarter: '#3a4352', plate: 'rgba(251,252,253,0.94)', poiLine: '#6c7687' },
   };
   const cabinCache = {};
   function cabinTheme(th) {

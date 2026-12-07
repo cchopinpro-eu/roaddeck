@@ -34,6 +34,11 @@ const ok = (cond, msg) => { console.log(`${cond ? 'OK   ' : 'ECHEC'} ${msg}`); i
   const ph = await get('/ingame/phone.txt?w=512&h=1008');
   ok(ph.status === 200 && ph.body.startsWith('RDS1 512 1008') && ph.body.trim().endsWith('E'), `GET /ingame/phone.txt -> ${ph.status}, ${ph.body.length} o`);
   ok((await get('/api/vtc/accept')).status === 405, 'GET /api/vtc/accept refusé (POST attendu)');
+  // sons de portière (vrais enregistrements de server/sounds/vtc/) servis à l'appli
+  for (const k of ['door-open', 'door']) {
+    const w = await get(`/api/vtc/sound/${k}.wav`);
+    ok(w.status === 200 && w.type === 'audio/wav' && w.buf.toString('ascii', 0, 4) === 'RIFF', `GET /api/vtc/sound/${k}.wav -> ${w.status}, ${w.buf.length} o`);
+  }
   // Carte Île-de-France : proxy + cache (nécessite Internet au premier appel, puis le cache disque)
   if (!process.argv.includes('--sans-carte')) {
     const v = await get('/idfmap/versions.json');
