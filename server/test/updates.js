@@ -4,7 +4,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { UpdateChecker, parseVersion, compareVersions, latestTag, setupAsset, localCommit, INTERVAL_MS } = require('../updates');
+const { UpdateChecker, parseVersion, compareVersions, latestTag, setupAsset, setupInstaller, isAllowedDownloadUrl, localCommit, INTERVAL_MS } = require('../updates');
 
 let fails = 0;
 const ok = (cond, msg) => { console.log(`${cond ? 'OK   ' : 'ECHEC'} ${msg}`); if (!cond) fails++; };
@@ -175,6 +175,34 @@ const CMP = '/repos/cchopinpro-eu/roaddeck/compare/';
   gh = fakeGitHub({ [REL]: release('v1.3.0', { assets: [dl('RoadDeck-1.3.0-win64.zip'), dl('RoadDeck-Setup-1.3.0.exe'), dl('RoadDeck-Setup.exe')] }) });
   s = await new UpdateChecker({ current: '1.2.0', fetch: gh.fetch, now }).check();
   ok(s.available && /releases\/download\/v1\.3\.0\/RoadDeck-Setup-1\.3\.0\.exe$/.test(s.download), `release avec installeur : lien direct (${s.download})`);
+
+  // --- installation automatique : installeur de la version + .sha256, adresses de la release seulement
+  const D = 'https://github.com/cchopinpro-eu/roaddeck/releases/download/v1.4.1/';
+  ok(isAllowedDownloadUrl(D + 'RoadDeck-Setup-1.4.1.exe'), 'adresse de la release GitHub : acceptée');
+  ok(!isAllowedDownloadUrl('http://github.com/cchopinpro-eu/roaddeck/releases/download/v1.4.1/x.exe'), 'http : refusé');
+  ok(!isAllowedDownloadUrl('https://github.com/autre/roaddeck/releases/download/v1.4.1/x.exe') && !isAllowedDownloadUrl('https://github.com/cchopinpro-eu/roaddeck2/releases/download/v1.4.1/x.exe'), 'autre dépôt : refusé');
+  ok(!isAllowedDownloadUrl('https://github.com.evil.example/cchopinpro-eu/roaddeck/releases/download/v1.4.1/x.exe') && !isAllowedDownloadUrl('https://evil.example/cchopinpro-eu/roaddeck/releases/download/v1.4.1/x.exe'), 'autre site : refusé');
+  ok(!isAllowedDownloadUrl('https://github.com:444/cchopinpro-eu/roaddeck/releases/download/v1.4.1/x.exe') && !isAllowedDownloadUrl('https://a:b@github.com/cchopinpro-eu/roaddeck/releases/download/v1.4.1/x.exe'), 'port ou identifiants : refusé');
+  ok(!isAllowedDownloadUrl(D + '../../../../evil/x/releases/download/a/b.exe') && !isAllowedDownloadUrl(D + '%2e%2e%2fx.exe') && !isAllowedDownloadUrl(D + 'a/b.exe'), '« .. », encodage ou sous-dossier : refusé');
+  ok(!isAllowedDownloadUrl('https://objects.githubusercontent.com/x') && !isAllowedDownloadUrl(null) && !isAllowedDownloadUrl('nimporte'), 'stockage GitHub en direct, vide ou illisible : refusé (seul le lanceur suit la redirection)');
+  const a141 = (name, url) => ({ name, browser_download_url: url || D + name, size: 71278592 });
+  let si = setupInstaller([a141('RoadDeck-1.4.1-win64.zip'), a141('RoadDeck-Setup.exe'), a141('RoadDeck-Setup.exe.sha256'), a141('RoadDeck-Setup-1.4.1.exe'), a141('RoadDeck-Setup-1.4.1.exe.sha256')], '1.4.1');
+  ok(si && si.name === 'RoadDeck-Setup-1.4.1.exe' && si.url === D + 'RoadDeck-Setup-1.4.1.exe' && si.sha256Url === D + 'RoadDeck-Setup-1.4.1.exe.sha256' && si.size === 71278592, 'installeur de la version et son .sha256 choisis (pas la copie au nom fixe)');
+  ok(setupInstaller([a141('RoadDeck-Setup-1.4.1.exe')], '1.4.1') === null, "sans .sha256 : pas d'installation automatique");
+  ok(setupInstaller([a141('RoadDeck-Setup.exe'), a141('RoadDeck-Setup.exe.sha256')], '1.4.1') === null, "seulement la copie au nom fixe : pas d'installation automatique");
+  ok(setupInstaller([a141('RoadDeck-Setup-1.4.0.exe'), a141('RoadDeck-Setup-1.4.0.exe.sha256')], '1.4.1') === null, "installeur d'une autre version : refusé");
+  ok(setupInstaller([a141('RoadDeck-Setup-1.4.1.exe', 'https://evil.example/RoadDeck-Setup-1.4.1.exe'), a141('RoadDeck-Setup-1.4.1.exe.sha256')], '1.4.1') === null, 'installeur hébergé ailleurs : refusé');
+  ok(setupInstaller(null, '1.4.1') === null && setupInstaller([a141('RoadDeck-Setup-1.4.1.exe'), a141('RoadDeck-Setup-1.4.1.exe.sha256')], null) === null, 'sans fichiers ou sans version : null');
+  gh = fakeGitHub({ [REL]: release('v1.4.1', { assets: [a141('RoadDeck-Setup-1.4.1.exe'), a141('RoadDeck-Setup-1.4.1.exe.sha256'), a141('RoadDeck-Setup.exe')] }) });
+  u = new UpdateChecker({ current: '1.4.0', fetch: gh.fetch, now });
+  s = await u.check();
+  ok(s.available && s.setup && s.setup.name === 'RoadDeck-Setup-1.4.1.exe' && /\.sha256$/.test(s.setup.sha256Url), 'état : champ « setup » pour le lanceur');
+  ok(new UpdateChecker({ current: '1.4.1', fetch: gh.fetch, now }).status().setup === null, 'déjà à jour : pas de « setup »');
+  on = true;
+  u = new UpdateChecker({ current: '1.4.0', fetch: gh.fetch, now, enabled: () => on });
+  await u.check();
+  on = false;
+  ok(u.status().setup === null, "vérification désactivée : pas de « setup » (rien ne s'installe)");
 
   // --- démarrage : minuteries non bloquantes
   u = new UpdateChecker({ current: '1.2.0', fetch: fakeGitHub({}).fetch, now }).start();

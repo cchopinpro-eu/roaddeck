@@ -3,12 +3,18 @@
 //   RoadDeck.exe [--port 8080] [--https-port 8443] [--root <dossier de RoadDeck>] [--tray] [--no-start] [--install]
 //                [--game-dir <dossier du jeu>] [--documents-dir <Documents\Euro Truck Simulator 2>]
 //                [--env NOM=valeur]... [--capture <fichier.png> [--capture-delay 8]]
+//                [--updates-dir <dossier>] [--maj-depot-test <dossier>] [--maj-setup-args "<arguments>"]
 //
 //   --tray            démarre dans la zone de notification, sans fenêtre (lancement avec Windows)
 //   --no-start        n'allume pas le serveur au démarrage
 //   --install         installe ou met à jour les fichiers RoadDeck dans le jeu au démarrage (comme le bouton)
 //   --env             variable d'environnement passée au serveur Node (tests : ROADDECK_UDP_PORT, ROADDECK_MDNS_NAME...)
 //   --capture         enregistre une image de la fenêtre après --capture-delay secondes puis quitte (captures de la doc)
+//   --updates-dir     dossier des mises à jour (défaut %LOCALAPPDATA%\RoadDeck\updates ; voir AutoUpdater.cs)
+//   --maj-depot-test  tests : fausse release locale (fichiers servis depuis ce dossier, adresses vérifiées comme d'habitude)
+//   --maj-setup-args  tests : arguments ajoutés à RoadDeck-Setup.exe (/registre=aucune, /raccourcis=..., /documents=...)
+//
+// Mise à jour automatique (version installée seulement, jamais un dossier de sources) : AutoUpdater.cs.
 //
 // Un seul lanceur par port (verrou nommé) : relancer RoadDeck.exe affiche la fenêtre du lanceur déjà ouvert.
 // Arrêt propre demandé de l'extérieur (installeur RoadDeck-Setup.exe, mise à jour) : événement nommé
@@ -33,6 +39,7 @@ namespace RoadDeck.Launcher
         public string DocumentsDir;
         public string Capture;
         public int CaptureDelay = 8;
+        public string UpdatesDir, UpdateTestRelease, UpdateSetupArgs;
         public readonly Dictionary<string, string> Env = new Dictionary<string, string>();
 
         public static Options Parse(string[] args)
@@ -54,6 +61,9 @@ namespace RoadDeck.Launcher
                     case "--documents-dir": o.DocumentsDir = Next(); break;
                     case "--capture": o.Capture = Next(); break;
                     case "--capture-delay": int.TryParse(Next(), out o.CaptureDelay); break;
+                    case "--updates-dir": o.UpdatesDir = Next(); break;
+                    case "--maj-depot-test": o.UpdateTestRelease = Next(); break;
+                    case "--maj-setup-args": o.UpdateSetupArgs = Next(); break;
                     case "--env":
                         var kv = Next();
                         int eq = kv.IndexOf('=');

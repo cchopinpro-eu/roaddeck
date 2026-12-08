@@ -199,7 +199,11 @@ Pour refaire seulement l'installeur à partir d'un zip déjà construit (par exe
 
 Les RoadDeck installés détectent la nouvelle version tout seuls (`server/updates.js`, au plus toutes les 6 h) et
 affichent un bandeau avec le lien de téléchargement de `RoadDeck-Setup-x.y.z.exe` (sinon de `RoadDeck-Setup.exe`, et
-à défaut le lien vers la page de la release). Pour cela : release **publiée** (pas un brouillon), **pas en
+à défaut le lien vers la page de la release). Depuis la 1.4.0, ils l'**installent tout seuls**, jeu fermé, à condition
+que la release contienne `RoadDeck-Setup-x.y.z.exe` **et** `RoadDeck-Setup-x.y.z.exe.sha256` (noms exacts, produits
+par `tools\release.ps1`) : sans le `.sha256`, rien n'est installé automatiquement (voir
+[technique.md](technique.md#installation-automatique-140)). Une release publiée par erreur est donc installée chez
+tout le monde en quelques heures : vérifiez l'installeur avant de publier. Pour cela : release **publiée** (pas un brouillon), **pas en
 préversion** (`--prerelease` n'est pas proposé aux joueurs), étiquette `vX.Y.Z` égale à la `"version"` de
 `server/package.json`. Sans aucune release, les étiquettes `vX.Y.Z` servent de repli, puis les commits de `main`.
 Pour une préversion, ajoutez `--prerelease`. Pour retirer une version défectueuse :

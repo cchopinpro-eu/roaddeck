@@ -26,6 +26,9 @@
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
   </PropertyGroup>
   <ItemGroup>
+    <!-- tests des règles de mise à jour : projet à part, launcher\tests -->
+    <Compile Remove="tests\**" />
+    <None Remove="tests\**" />
     <Reference Include="System.Web.Extensions" />
     <EmbeddedResource Include="RoadDeck.ico" LogicalName="RoadDeck.ico" />
   </ItemGroup>

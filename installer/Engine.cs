@@ -41,6 +41,7 @@ namespace RoadDeck.Setup
         public string PackageVersion { get; }
         public string InstalledVersion { get; }
         public string PackageError { get; }
+        public bool StoppedRoadDeck { get; private set; } // RoadDeck arrêté pendant l'installation (à rouvrir)
 
         public Engine(SetupOptions o)
         {
@@ -113,6 +114,9 @@ namespace RoadDeck.Setup
             try
             {
                 if (PackageError != null) return Fail(1, "Paquet d'installation illisible : " + PackageError);
+                // jamais par-dessus un dossier de développement (dépôt git, sources du lanceur)
+                if (Directory.Exists(Path.Combine(o.Target, ".git")) || File.Exists(Path.Combine(o.Target, ".git")) || File.Exists(Path.Combine(o.Target, "launcher", "RoadDeck.Launcher.csproj")))
+                    return Fail(1, "Le dossier " + o.Target + " contient les sources de RoadDeck (dossier de développement) : rien n'est installé par-dessus.");
                 Report(2, "Recherche du jeu");
                 var game = string.IsNullOrEmpty(c.GameDir) ? FindGame() : c.GameDir;
                 if (!GameLocator.IsGameDir(game)) return Fail(2, "Euro Truck Simulator 2 introuvable : indiquez son dossier (celui qui contient bin, base.scs, def.scs).");
@@ -200,6 +204,7 @@ namespace RoadDeck.Setup
                     var exe = GameLocator.ImagePath(p.Id);
                     if (exe == null || !exe.StartsWith(dir, StringComparison.OrdinalIgnoreCase)) continue;
                     Report(-1, "Arrêt de RoadDeck");
+                    StoppedRoadDeck = true;
                     bool asked = false;
                     try { using (var ev = EventWaitHandle.OpenExisting("Local\\RoadDeck.Launcher.Quit." + p.Id)) { ev.Set(); asked = true; } } catch { }
                     if (asked && p.WaitForExit(15000)) { Say("RoadDeck arrêté proprement (pid " + p.Id + ")"); continue; }
@@ -259,8 +264,9 @@ namespace RoadDeck.Setup
             {
                 var exe = Path.Combine(o.Target, "RoadDeck.exe");
                 if (!File.Exists(exe)) exe = Path.Combine(o.Target, "RoadDeck.bat");
-                Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = o.Target, UseShellExecute = true });
-                Say("RoadDeck ouvert : " + exe);
+                var args = exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? o.LauncherArgs ?? "" : "";
+                Process.Start(new ProcessStartInfo(exe, args) { WorkingDirectory = o.Target, UseShellExecute = true });
+                Say("RoadDeck ouvert : " + exe + (args.Length > 0 ? " " + args : ""));
             }
             catch (Exception e) { Say("Ouverture de RoadDeck impossible : " + e.Message); }
         }

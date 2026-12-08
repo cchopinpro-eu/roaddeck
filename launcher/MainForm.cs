@@ -31,7 +31,8 @@ namespace RoadDeck.Launcher
         readonly FlatButton btnInstall, btnOpen, btnRestart, btnStop;
         readonly FlatCheck chkStartup, chkGo, chkGame;
         readonly Timer timer;
-        readonly ToolStripMenuItem miStartStop;
+        readonly ToolStripMenuItem miStartStop, miUpdate, miAutoUpdate;
+        readonly AutoUpdater updater;
 
         // état lu sur le serveur
         Dictionary<string, object> conn, info;
@@ -98,6 +99,10 @@ namespace RoadDeck.Launcher
             Startup.Refresh(opt);
             GameLaunch.Register(opt);
 
+            // mise à jour automatique (AutoUpdater.cs) : version installée seulement ; le serveur reçoit le dossier d'échange
+            updater = new AutoUpdater(opt, settings, a => { try { BeginInvoke(a); } catch { } });
+            if (updater.Managed) server.Env["ROADDECK_UPDATES_DIR"] = updater.Dir;
+
             // zone de notification
             var menu = new ContextMenuStrip { ShowImageMargin = false };
             menu.Items.Add("Afficher RoadDeck", null, (s, e) => ShowFromTray()).Font = new Font(menu.Font, FontStyle.Bold);
@@ -110,9 +115,19 @@ namespace RoadDeck.Launcher
             menu.Items.Add("Autoriser les téléphones (pare-feu)", null, (s, e) => AllowFirewall());
             menu.Items.Add("Ouvrir le journal", null, (s, e) => OpenLog());
             menu.Items.Add(new ToolStripSeparator());
+            miUpdate = new ToolStripMenuItem("Installer la mise à jour", null, (s, e) => InstallUpdate()) { Visible = false };
+            menu.Items.Add(miUpdate);
+            miAutoUpdate = new ToolStripMenuItem("Installer les mises à jour automatiquement", null, (s, e) => { updater.Auto = !updater.Auto; })
+            { Visible = updater.Managed, Checked = updater.Auto, ToolTipText = "Seulement quand le jeu est fermé ; réglages et données gardés" };
+            menu.Items.Add(miAutoUpdate);
+            if (updater.Managed) menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Quitter RoadDeck", null, (s, e) => Quit());
+            menu.Opening += (s, e) => UpdateUpdateMenu();
             tray = new NotifyIcon { Icon = appIcon, Text = "RoadDeck", Visible = true, ContextMenuStrip = menu };
             tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) ShowFromTray(); };
+            updater.Changed += UpdateUpdateMenu;
+            updater.Notify += (text) => { try { tray.ShowBalloonTip(6000, "RoadDeck", text, ToolTipIcon.Info); } catch { } };
+            // bulles discrètes : « RoadDeck mis à jour en x.y.z » au redémarrage après une mise à jour, échec d'une installation demandée
 
             server.Changed += () => { try { BeginInvoke((Action)OnServerChanged); } catch { } };
             timer = new Timer { Interval = 1000 };
@@ -288,10 +303,34 @@ namespace RoadDeck.Launcher
             Tick();
         }
 
+        // « Installer la mise à jour x.y.z » du menu de l'icône (jamais pendant que le jeu tourne : l'élément est grisé)
+        void InstallUpdate()
+        {
+            if (updater.GameRunning) { Flash("Fermez le jeu pour installer la mise à jour.", Theme.Warn); return; }
+            updater.RequestInstall();
+            Flash("Mise à jour " + updater.Version + " : installation dans un instant, RoadDeck redémarre tout seul.", Theme.Text2);
+        }
+
+        void UpdateUpdateMenu()
+        {
+            if (miUpdate == null || quitting) return;
+            miAutoUpdate.Checked = updater.Auto;
+            if (!updater.Managed || !updater.Available) { miUpdate.Visible = false; return; }
+            var v = updater.Version;
+            miUpdate.Visible = true;
+            if (updater.Installing) { miUpdate.Text = "Installation de la mise à jour " + v + "…"; miUpdate.Enabled = false; }
+            else if (updater.Downloading) { miUpdate.Text = "Téléchargement de la mise à jour " + v + (updater.Progress >= 0 ? " (" + updater.Progress + " %)" : "…"); miUpdate.Enabled = false; }
+            else if (updater.GameRunning) { miUpdate.Text = "Installer la mise à jour " + v + " (fermez le jeu)"; miUpdate.Enabled = false; }
+            else { miUpdate.Text = (updater.Error != null ? "Réessayer la mise à jour " : "Installer la mise à jour ") + v; miUpdate.Enabled = true; }
+            miUpdate.ToolTipText = updater.Error;
+        }
+
         void Tick()
         {
             if (quitting) return;
             var now = DateTime.UtcNow;
+            // seulement l'état de SON serveur (pas d'un autre RoadDeck qui occuperait le port)
+            try { updater.Tick(server.State == ServerState.Running ? Obj(info, "update") : null); } catch { }
             if ((now - gameAt).TotalSeconds > 5)
             {
                 gameAt = now;

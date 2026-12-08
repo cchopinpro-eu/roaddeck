@@ -251,7 +251,11 @@ const updates = new updatesMod.UpdateChecker({
   commit: updatesMod.localCommit(path.join(__dirname, '..')),
   log: (t) => console.log(t),
 }).start();
-const updateView = () => ({ ...updates.status(), allowed: UPDATE_CHECK_ALLOWED });
+// Installation automatique (server/autoinstall.js) : le lanceur RoadDeck.exe d'une version installée passe son dossier
+// de mises à jour dans ROADDECK_UPDATES_DIR ; sans lui (sources, node index.js), le bandeau garde seulement le lien.
+const autoInstall = new (require('./autoinstall').AutoInstall)({ dir: process.env.ROADDECK_UPDATES_DIR || null, root: path.join(__dirname, '..'),
+  gameLive: () => mode === 'live' && Date.now() - lastLiveAt < 15000 });
+const updateView = () => { const u = updates.status(); return { ...u, allowed: UPDATE_CHECK_ALLOWED, install: autoInstall.view(u) }; };
 const ttsHello = () => (tts.available ? { voice: tts.voice, label: tts.label() } : null);
 if (tts.available) setTimeout(() => tts.warm(), 1500);
 
@@ -761,12 +765,25 @@ async function handle(req, res) {
       res.writeHead(200, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-store' });
       return res.end(JSON.stringify(p ? normalize(p, mode) : null));
     }
+    if (pathname === '/api/update/install') {
+      // « Installer maintenant » : transmis au lanceur RoadDeck.exe, qui installe (jamais pendant que le jeu tourne).
+      // JSON obligatoire : une page d'un autre site ne peut pas l'envoyer sans autorisation CORS.
+      if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'POST attendu' });
+      if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) return sendJson(res, 415, { ok: false, error: 'JSON attendu' });
+      const r = autoInstall.requestInstall(updates.status());
+      if (r.ok) console.log(`[MAJ] installation de ${updates.status().latest} demandée depuis l'appli`);
+      return sendJson(res, r.status, { ok: r.ok, error: r.error, ...updateView() });
+    }
     if (pathname === '/api/update') {
-      // Mises à jour : GET état ; POST { enabled: bool } (réglage, tous les appareils) ou { action: 'check' } (PC seulement)
+      // Mises à jour : GET état ; POST { enabled: bool } (réglage, tous les appareils), { autoInstall: bool } (installation
+      // automatique, jeu fermé) ou { action: 'check' } (PC seulement)
       if (req.method === 'POST') {
         let body;
         try { body = await readJson(req); } catch { return sendJson(res, 400, { ok: false, error: 'JSON invalide' }); }
-        if (body && typeof body.enabled === 'boolean') {
+        if (body && typeof body.autoInstall === 'boolean') {
+          if (!autoInstall.setAuto(body.autoInstall)) return sendJson(res, 409, { ok: false, error: 'installation automatique indisponible (RoadDeck lancé depuis ses sources)' });
+          console.log(`[MAJ] installation automatique ${body.autoInstall ? 'activée' : 'désactivée'}`);
+        } else if (body && typeof body.enabled === 'boolean') {
           settings.updateCheck = body.enabled;
           saveSettings();
           console.log(`[MAJ] vérification des mises à jour ${body.enabled ? 'activée' : 'désactivée'}`);
@@ -774,7 +791,7 @@ async function handle(req, res) {
         } else if (body && body.action === 'check') {
           if (!isLocalAddress(req.socket.remoteAddress)) return sendJson(res, 403, { ok: false, error: 'vérification possible seulement depuis le PC où tourne RoadDeck' });
           await updates.check({ force: true });
-        } else return sendJson(res, 400, { ok: false, error: '{ enabled } ou { action: "check" } attendu' });
+        } else return sendJson(res, 400, { ok: false, error: '{ enabled }, { autoInstall } ou { action: "check" } attendu' });
         return sendJson(res, 200, { ok: true, ...updateView() });
       }
       return sendJson(res, 200, updateView());

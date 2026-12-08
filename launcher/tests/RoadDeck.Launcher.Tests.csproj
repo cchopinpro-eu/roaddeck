@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Tests des règles de mise à jour automatique du lanceur (UpdateRules.cs), sans réseau ni installation :
+         dotnet run (dans le dossier launcher\tests)
+       Code de sortie 0 si tout passe. Aucune dépendance NuGet : simples vérifications dans Program.cs. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AssemblyName>RoadDeck.Launcher.Tests</AssemblyName>
+    <RootNamespace>RoadDeck.Launcher.Tests</RootNamespace>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <DebugType>none</DebugType>
+    <SatelliteResourceLanguages>fr</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\UpdateRules.cs" Link="UpdateRules.cs" />
+    <Reference Include="System.Web.Extensions" />
+  </ItemGroup>
+</Project>
