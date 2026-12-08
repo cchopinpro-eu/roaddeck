@@ -93,7 +93,7 @@
         <h1>Road<b>Deck</b></h1>
         <p class="lead">Le <strong>GPS et l’écran de bord</strong> d’Euro Truck Simulator 2, sur votre <strong>téléphone</strong>, votre <strong>tablette</strong> et l’<strong>écran GPS de la cabine</strong>. Une carte générée à partir de votre propre jeu, un guidage vocal en français, sans compte ni abonnement.</p>
         <div class="btns">
-          <a class="btn btn-main" href="https://github.com/cchopinpro-eu/roaddeck/releases/latest"><svg aria-hidden="true"><use href="#i-dl"/></svg>Télécharger pour Windows</a>
+          <a class="btn btn-main" href="https://github.com/cchopinpro-eu/roaddeck/releases/latest/download/RoadDeck-Setup.exe"><svg aria-hidden="true"><use href="#i-dl"/></svg>Télécharger (Windows)</a>
           <a class="btn btn-alt" href="#nouveautes">Nouveautés 1.2</a>
         </div>
         <p class="golink"><svg aria-hidden="true"><use href="#i-wifi"/></svg><span>Déjà installé ? Sur le téléphone, ouvrez <a href="go/">roaddeck.digi-nord.eu/go</a> : la page retrouve le PC RoadDeck de votre Wi‑Fi.</span></p>
@@ -420,24 +420,23 @@
       <div class="head">
         <span class="kicker">Installation pas à pas</span>
         <h2 id="t-installation">Prêt en cinq minutes</h2>
-        <p>Le paquet contient tout ce qu’il faut (son propre Node.js et l’outil de carte). Il suffit d’un PC sous Windows et d’un téléphone ou d’une tablette sur le même Wi‑Fi.</p>
+        <p>Un seul fichier, <code>RoadDeck-Setup.exe</code>, contient tout ce qu’il faut (son propre Node.js et l’outil de carte) et s’installe sans droits administrateur. Il suffit d’un PC sous Windows et d’un téléphone ou d’une tablette sur le même Wi‑Fi.</p>
       </div>
       <ol class="steps">
         <li>
-          <div class="n"><h3>Téléchargez le zip</h3></div>
-          <p>Sur la page de la <a href="https://github.com/cchopinpro-eu/roaddeck/releases/latest">dernière version</a>, prenez <code>RoadDeck-1.2.0-win64.zip</code>. L’empreinte SHA-256 est publiée à côté.</p>
+          <div class="n"><h3>Téléchargez RoadDeck-Setup.exe</h3></div>
+          <p><a href="https://github.com/cchopinpro-eu/roaddeck/releases/latest/download/RoadDeck-Setup.exe">Télécharger (Windows)</a> : toujours la dernière version. Elle est aussi sur la page de la <a href="https://github.com/cchopinpro-eu/roaddeck/releases/latest">dernière version</a>, avec son empreinte SHA-256 et, en secours, le zip «&nbsp;portable&nbsp;» (à décompresser, puis <code>Installer.bat</code>).</p>
           <div class="shot" aria-hidden="true"><div class="ui">
-            <div class="row sel"><svg><use href="#i-zip"/></svg>RoadDeck-1.2.0-win64.zip<span class="z" style="margin-left:auto"><svg><use href="#i-dl"/></svg></span></div>
-            <div class="row"><svg><use href="#i-lock"/></svg>RoadDeck-1.2.0-win64.zip.sha256</div>
+            <div class="row sel"><svg><use href="#i-gear"/></svg>RoadDeck-Setup.exe<span class="z" style="margin-left:auto"><svg><use href="#i-dl"/></svg></span></div>
+            <div class="row"><svg><use href="#i-lock"/></svg>RoadDeck-Setup.exe.sha256</div>
           </div></div>
         </li>
         <li>
-          <div class="n"><h3>Décompressez, puis Installer</h3></div>
-          <p>Clic droit, <em>Extraire tout</em>. Fermez le jeu, puis double-cliquez sur <code>Installer.bat</code> : il trouve le jeu, copie les plugins et le mod, crée le raccourci <b>RoadDeck</b>.</p>
+          <div class="n"><h3>Double-clic, puis Installer</h3></div>
+          <p>Fermez le jeu, double-cliquez sur <code>RoadDeck-Setup.exe</code>, puis <b>Installer</b> : il trouve le jeu, copie les plugins et le mod, crée le raccourci <b>RoadDeck</b> et ouvre RoadDeck. L’exe n’est pas signé : si Windows affiche «&nbsp;Windows a protégé votre ordinateur&nbsp;», cliquez sur <em>Informations complémentaires</em>, puis <em>Exécuter quand même</em>. Pour mettre à jour, même geste : réglages et carte gardés.</p>
           <div class="shot" aria-hidden="true"><div class="ui">
-            <div class="row"><svg><use href="#i-folder"/></svg>RoadDeck-1.2.0-win64</div>
-            <div class="row sel"><svg><use href="#i-gear"/></svg>Installer.bat</div>
-            <div class="row"><svg><use href="#i-gear"/></svg>Desinstaller.bat</div>
+            <div class="row" style="padding-inline:0"><svg style="color:var(--accent)"><use href="#i-gear"/></svg><span style="color:var(--text)">Installation de RoadDeck… 72 %</span></div>
+            <div class="bar"><i></i></div>
           </div></div>
         </li>
         <li>
@@ -488,7 +487,7 @@
       </div>
 
       <div class="note">
-        <p><b style="color:var(--text)">Pare-feu et voix.</b> L’assistant propose d’ouvrir le pare-feu (TCP 8080, 8443 et 80, UDP 5353 pour <code>roaddeck.local</code> ; réseau privé seulement) et de télécharger la voix française (environ 90&nbsp;Mo). Pour désinstaller : <code>Desinstaller.bat</code>, qui retire tout ce qui a été ajouté au jeu et au PC.</p>
+        <p><b style="color:var(--text)">Pare-feu et voix.</b> L’installeur propose d’ouvrir le pare-feu (TCP 8080, 8443 et 80, UDP 5353 pour <code>roaddeck.local</code> ; réseau privé seulement) et de télécharger la voix française (environ 90&nbsp;Mo). Pour désinstaller : <code>Desinstaller.bat</code>, dans <code>%LOCALAPPDATA%\Programs\RoadDeck</code>, qui retire tout ce qui a été ajouté au jeu et au PC.</p>
       </div>
     </div>
   </section>
@@ -542,7 +541,7 @@
         </details>
         <details>
           <summary>Le téléphone n’arrive pas à se connecter.</summary>
-          <div class="a"><p>Vérifiez qu’il est sur le même Wi‑Fi que le PC (pas en 4G, pas sur un réseau «&nbsp;invité&nbsp;», pas de VPN). Essayez <a href="go/">roaddeck.digi-nord.eu/go</a>, qui retrouve le PC tout seul. Sinon, cliquez «&nbsp;Pare-feu&nbsp;» dans la fenêtre RoadDeck (ou relancez <code>Installer.bat</code>) et acceptez la règle. Le réseau Windows doit être en profil «&nbsp;Privé&nbsp;».</p></div>
+          <div class="a"><p>Vérifiez qu’il est sur le même Wi‑Fi que le PC (pas en 4G, pas sur un réseau «&nbsp;invité&nbsp;», pas de VPN). Essayez <a href="go/">roaddeck.digi-nord.eu/go</a>, qui retrouve le PC tout seul. Sinon, cliquez «&nbsp;Pare-feu&nbsp;» dans la fenêtre RoadDeck (ou relancez <code>RoadDeck-Setup.exe</code>, case du pare-feu cochée) et acceptez la règle. Le réseau Windows doit être en profil «&nbsp;Privé&nbsp;».</p></div>
         </details>
         <details>
           <summary>Le navigateur dit que la connexion n’est pas privée.</summary>
@@ -598,7 +597,7 @@
       <div class="en">
         <h2 id="t-en">In English</h2>
         <p>RoadDeck is a free and open-source (GPL-3.0) companion for Euro Truck Simulator 2. It shows speed, job, fuel, a full map generated locally from <em>your</em> game files (DLCs and active map mods included) and turn-by-turn GPS with French voice guidance on any phone or tablet of your local network, and optionally on the in-cab GPS screen.</p>
-        <p>Windows 10/11 64-bit, single player only (no TruckersMP); the in-game screen needs DirectX 11. Version 1.2 brings a redrawn day/night map, rebuilt guidance, lane arrows and search, a career-based taxi mode (RoadDeck VTC 2) and optional packs (delivery, driving school, speed alerts, logbook, friends on the map, OBS overlay, Discord status, online leaderboard). Download the zip of the <a href="https://github.com/cchopinpro-eu/roaddeck/releases/latest">latest release</a>, unzip it, run <code>Installer.bat</code>, launch “RoadDeck” and scan the QR code with your phone, or open <a href="go/">roaddeck.digi-nord.eu/go</a> on it. The interface is in French; issues and pull requests in English are welcome, and every contribution is reviewed and approved by the maintainer before it is merged.</p>
+        <p>Windows 10/11 64-bit, single player only (no TruckersMP); the in-game screen needs DirectX 11. Version 1.2 brings a redrawn day/night map, rebuilt guidance, lane arrows and search, a career-based taxi mode (RoadDeck VTC 2) and optional packs (delivery, driving school, speed alerts, logbook, friends on the map, OBS overlay, Discord status, online leaderboard). Download <a href="https://github.com/cchopinpro-eu/roaddeck/releases/latest/download/RoadDeck-Setup.exe"><code>RoadDeck-Setup.exe</code></a> and double-click it (no admin rights needed; it is not signed, so on the SmartScreen warning click “More info”, then “Run anyway”): it installs everything and opens “RoadDeck”. Scan the QR code with your phone, or open <a href="go/">roaddeck.digi-nord.eu/go</a> on it. The interface is in French; issues and pull requests in English are welcome, and every contribution is reviewed and approved by the maintainer before it is merged.</p>
       </div>
     </div>
   </section>
@@ -627,7 +626,7 @@
       <h2 id="t-cta">Prêt à prendre la route ?</h2>
       <p>Gratuit, libre, et installé en quelques minutes.</p>
       <div class="btns">
-        <a class="btn btn-main" href="https://github.com/cchopinpro-eu/roaddeck/releases/latest"><svg aria-hidden="true"><use href="#i-dl"/></svg>Télécharger RoadDeck 1.2</a>
+        <a class="btn btn-main" href="https://github.com/cchopinpro-eu/roaddeck/releases/latest/download/RoadDeck-Setup.exe"><svg aria-hidden="true"><use href="#i-dl"/></svg>Télécharger (Windows)</a>
         <a class="btn btn-alt" href="https://github.com/cchopinpro-eu/roaddeck"><svg aria-hidden="true"><use href="#i-code"/></svg>Voir sur GitHub</a>
       </div>
     </div>
