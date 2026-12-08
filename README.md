@@ -132,9 +132,12 @@ RoadDeck lit la liste des mods actifs du **dernier profil chargé** (dans le jou
 - une **carte autonome** (ex. *Paris Suburbs / Île-de-France*) devient un monde séparé ;
 - les autres mods (camions, sons, trafic…) sont ignorés.
 
-Après un changement de mods : lancez le jeu une fois avec le profil, puis relancez RoadDeck, qui régénère la carte
-(il compare une empreinte des archives du jeu et des mods). La page **Carte et mods** (`http://localhost:8080/carte.html`)
-montre ce qui a été détecté, permet de choisir les mods à la main ou d'indiquer le dossier du jeu.
+Après un changement de mods, rien à relancer : RoadDeck surveille le journal du jeu pendant qu'il tourne. Dès que
+vous chargez un profil avec d'autres mods de carte (ou que le jeu est lancé depuis un autre dossier), il compare
+l'empreinte des archives du jeu et des mods, régénère la carte si besoin, puis la recharge toute seule dans l'appli,
+sur l'écran GPS en jeu et pour le GPS (bandeau « Nouvelle carte détectée : génération en cours… », puis « Carte à
+jour »). La page **Carte et mods** (`http://localhost:8080/carte.html`) montre ce qui a été détecté, permet de choisir
+les mods à la main (ce choix n'est alors jamais remplacé par la détection) ou d'indiquer le dossier du jeu.
 
 ## Compatibilité et limites
 

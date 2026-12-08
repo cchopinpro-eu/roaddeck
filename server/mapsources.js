@@ -1,7 +1,8 @@
 'use strict';
 // RoadDeck - sources de la carte générée : dossier du jeu, mods de carte actifs, plan d'export, empreinte.
 //
-// Utilisé par tools/build-map.js (génération) et par mapgen.js (vérification au démarrage du serveur).
+// Utilisé par tools/build-map.js (génération) et par mapgen.js (vérification au démarrage du serveur, puis à chaque
+// nouvelle liste de mods détectée dans game.log.txt par mapwatch.js).
 // Tout est en LECTURE SEULE : rien n'est jamais écrit dans le dossier du jeu, ni dans Documents.
 //
 // - Dossier du jeu : --game / ROADDECK_GAME_DIR / data/map-config.json (gameDir), sinon le dernier dossier monté
