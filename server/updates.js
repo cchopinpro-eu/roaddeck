@@ -5,7 +5,9 @@
 //   6 h (la limite de l'API sans jeton est de 60 requêtes par heure et par adresse IP) ;
 // - résultat mis en cache dans data/update-check.json : un redémarrage de RoadDeck ne relance pas la requête ;
 // - erreurs réseau silencieuses : on garde le dernier résultat connu et on réessaie à l'échéance suivante ;
-// - rien n'est téléchargé ni exécuté : l'appli affiche un bandeau avec le lien vers la release (web/update-banner.js).
+// - rien n'est téléchargé ni exécuté : l'appli affiche un bandeau avec le lien vers la release (web/update-banner.js) ;
+//   si la release contient l'installeur RoadDeck-Setup-x.y.z.exe (ou RoadDeck-Setup.exe), le bandeau propose son lien
+//   direct (champ « download ») : un double-clic met RoadDeck à jour en gardant les réglages (installer/).
 //
 // Version locale : "version" de server/package.json (= étiquette vX.Y.Z des releases, voir docs/publication.md).
 // Version publiée, dans l'ordre :
@@ -23,6 +25,16 @@ const REPO = 'cchopinpro-eu/roaddeck';
 const INTERVAL_MS = 6 * 3600 * 1000;   // au plus une requête toutes les 6 h
 const FORCE_MIN_MS = 60 * 1000;        // « Vérifier maintenant » : au plus une fois par minute
 const START_DELAY_MS = 5000;
+
+// Lien de l'installeur parmi les fichiers d'une release ([{ name, browser_download_url }]) : RoadDeck-Setup-<version>.exe,
+// sinon la copie au nom fixe RoadDeck-Setup.exe, sinon un autre RoadDeck-Setup-*.exe ; null si la release n'en a pas
+function setupAsset(assets, version) {
+  const list = (Array.isArray(assets) ? assets : []).filter((a) => a && typeof a.name === 'string' && typeof a.browser_download_url === 'string'
+    && /^https:\/\//.test(a.browser_download_url) && /^RoadDeck-Setup(?:-[0-9A-Za-z.+-]+)?\.exe$/i.test(a.name));
+  const pick = (name) => list.find((a) => a.name.toLowerCase() === name.toLowerCase());
+  const a = (version && pick(`RoadDeck-Setup-${version}.exe`)) || pick('RoadDeck-Setup.exe') || list[0];
+  return a ? a.browser_download_url : null;
+}
 
 // « v1.2.3 », « 1.2.3-beta.1 », « 1.2 » -> { nums: [1, 2, 3], pre: ['beta', 1] } ; null si illisible
 function parseVersion(v) {
@@ -121,7 +133,7 @@ class UpdateChecker {
     this.commit = opts.commit || null;
     this.log = opts.log || (() => {});
     this.checkedAt = 0;    // dernière tentative (réussie ou non) : sert de limite de fréquence
-    this.latest = null;    // { source: 'release'|'tag'|'commit'|'none', version, tag, url, name, publishedAt, ahead }
+    this.latest = null;    // { source: 'release'|'tag'|'commit'|'none', version, tag, url, download, name, publishedAt, ahead }
     this.error = null;     // dernière erreur (jamais affichée comme une alerte)
     this._pending = null;
     this._timers = [];
@@ -172,6 +184,7 @@ class UpdateChecker {
       tag: l.tag || null,
       name: l.name || null,
       url: l.url || null,
+      download: l.download || null,
       publishedAt: l.publishedAt || null,
       source: l.source || null,
       ahead: l.source === 'commit' ? l.ahead : undefined,
@@ -212,7 +225,8 @@ class UpdateChecker {
     const rel = await this.fetch(`/repos/${repo}/releases/latest`);
     if (rel.status === 200 && rel.json && typeof rel.json.tag_name === 'string') {
       const tag = rel.json.tag_name;
-      return { source: 'release', version: tag.replace(/^v/i, ''), tag, url: rel.json.html_url || `https://github.com/${repo}/releases/tag/${encodeURIComponent(tag)}`, name: rel.json.name || null, publishedAt: rel.json.published_at || null };
+      const version = tag.replace(/^v/i, '');
+      return { source: 'release', version, tag, url: rel.json.html_url || `https://github.com/${repo}/releases/tag/${encodeURIComponent(tag)}`, download: setupAsset(rel.json.assets, version), name: rel.json.name || null, publishedAt: rel.json.published_at || null };
     }
     if (rel.status !== 404) throw new Error(`GitHub : réponse ${rel.status} (releases)`);
     // aucune release publiée : étiquettes de version
@@ -247,4 +261,4 @@ class UpdateChecker {
   }
 }
 
-module.exports = { UpdateChecker, parseVersion, compareVersions, latestTag, localCommit, githubGet, REPO, INTERVAL_MS };
+module.exports = { UpdateChecker, parseVersion, compareVersions, latestTag, setupAsset, localCommit, githubGet, REPO, INTERVAL_MS };

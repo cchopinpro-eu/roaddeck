@@ -166,28 +166,47 @@ git checkout main; git pull --ff-only
 # 1. version : "version" dans server/package.json (ex. 1.1.0), commit via une PR, puis :
 $v = (Get-Content server\package.json -Raw | ConvertFrom-Json).version
 cd server; npm ci; npm run test:ci; cd ..
-# 2. paquet (git archive du commit courant : les fichiers non commités n'y entrent pas)
+# 2. installeur et paquet (git archive du commit courant : les fichiers non commités n'y entrent pas)
 powershell -ExecutionPolicy Bypass -File tools\release.ps1
-# 3. test rapide : décompresser dist-release\RoadDeck-$v-win64.zip dans un dossier vide, lancer RoadDeck.bat,
-#    vérifier que l'appli s'ouvre et que la carte se génère (voir docs/technique.md)
-# 4. étiquette et release
+# 3. test rapide de l'installeur, sans toucher au vrai jeu ni à l'installation réelle (faux jeu : un dossier avec
+#    def.scs et bin\win_x64\eurotrucks2.exe, même vides) :
+#    dist-release\RoadDeck-Setup-$v.exe /cible=$env:TEMP\rd-test\RoadDeck /jeu=$env:TEMP\rd-test\jeu `
+#      /documents=$env:TEMP\rd-test\docs /raccourcis=$env:TEMP\rd-test\liens /registre=aucune /sans-lancer
+#    puis lancer $env:TEMP\rd-test\RoadDeck\RoadDeck.bat : l'appli s'ouvre et la carte se génère (docs/technique.md)
+# 4. étiquette et release : l'installeur (versionné ET au nom fixe), puis le zip « portable », chacun avec son .sha256
 git tag -s "v$v" -m "RoadDeck $v"      # -a au lieu de -s sans clé de signature
 git push origin "v$v"
-gh release create "v$v" "dist-release\RoadDeck-$v-win64.zip" "dist-release\RoadDeck-$v-win64.zip.sha256" `
+gh release create "v$v" `
+  "dist-release\RoadDeck-Setup-$v.exe" "dist-release\RoadDeck-Setup-$v.exe.sha256" `
+  "dist-release\RoadDeck-Setup.exe" "dist-release\RoadDeck-Setup.exe.sha256" `
+  "dist-release\RoadDeck-$v-win64.zip" "dist-release\RoadDeck-$v-win64.zip.sha256" `
   --title "RoadDeck $v" --notes-file notes-$v.md --verify-tag
 ```
 
-`notes-$v.md` : nouveautés, corrections, limites connues, et rappel « décompresser puis lancer Installer.bat ».
+Fichiers à joindre à chaque release :
+
+| Fichier | Rôle |
+|---|---|
+| `RoadDeck-Setup-x.y.z.exe` (+ `.sha256`) | **installeur en un seul fichier** : LA méthode d'installation et de mise à jour |
+| `RoadDeck-Setup.exe` (+ `.sha256`) | même fichier au **nom fixe** : c'est lui que vise le lien `https://github.com/cchopinpro-eu/roaddeck/releases/latest/download/RoadDeck-Setup.exe` du README et du site ; sans lui, ce lien renvoie une erreur 404 |
+| `RoadDeck-x.y.z-win64.zip` (+ `.sha256`) | version « portable » en secours : décompresser, puis `Installer.bat` |
+
+`notes-$v.md` : nouveautés, corrections, limites connues, et rappel « télécharger `RoadDeck-Setup.exe`, double-clic »
+(l'exe n'est pas signé : SmartScreen, « Informations complémentaires », puis « Exécuter quand même »).
+
+Pour refaire seulement l'installeur à partir d'un zip déjà construit (par exemple après une correction de
+`installer/`) : `powershell -ExecutionPolicy Bypass -File tools\release.ps1 -SetupDepuis dist-release\RoadDeck-$v-win64.zip`.
 
 Les RoadDeck installés détectent la nouvelle version tout seuls (`server/updates.js`, au plus toutes les 6 h) et
-affichent un bandeau avec le lien vers la release. Pour cela : release **publiée** (pas un brouillon), **pas en
+affichent un bandeau avec le lien de téléchargement de `RoadDeck-Setup-x.y.z.exe` (sinon de `RoadDeck-Setup.exe`, et
+à défaut le lien vers la page de la release). Pour cela : release **publiée** (pas un brouillon), **pas en
 préversion** (`--prerelease` n'est pas proposé aux joueurs), étiquette `vX.Y.Z` égale à la `"version"` de
 `server/package.json`. Sans aucune release, les étiquettes `vX.Y.Z` servent de repli, puis les commits de `main`.
 Pour une préversion, ajoutez `--prerelease`. Pour retirer une version défectueuse :
 `gh release delete "v$v" --cleanup-tag` (puis publier une version corrigée, jamais réécrire une étiquette publiée).
 
-La CI (`.github/workflows/ci.yml`) construit aussi le paquet à chaque push sur `main` et le garde 7 jours en
-artefact, pour vérification ; elle ne publie jamais rien.
+La CI (`.github/workflows/ci.yml`) construit aussi l'installeur et le paquet à chaque push sur `main` et les garde
+7 jours en artefact, pour vérification ; elle ne publie jamais rien.
 
 ## 5. Fusionner une contribution
 

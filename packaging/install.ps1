@@ -1,6 +1,8 @@
 ﻿# RoadDeck : assistant d'installation et de désinstallation (Windows PowerShell 5.1+), pour les joueurs.
 #
-#   Installer.bat       (double-clic)  = powershell -ExecutionPolicy Bypass -File install.ps1
+#   RoadDeck-Setup.exe  (double-clic)  = installeur en un seul fichier : il décompresse le paquet dans un dossier
+#                                        temporaire puis lance ce script en mode silencieux (installer\, recommandé)
+#   Installer.bat       (double-clic)  = powershell -ExecutionPolicy Bypass -File install.ps1 (paquet zip « portable »)
 #   Desinstaller.bat    (double-clic)  = install.ps1 -Desinstaller
 #
 # Ce que fait l'installation (rien d'autre n'est modifié : ni le profil, ni les sauvegardes, ni les fichiers du jeu) :
@@ -17,7 +19,14 @@
 # Tout est noté dans install.json (dossier de RoadDeck) pour la désinstallation.
 #
 # Options : -Game <dossier du jeu> -Documents <dossier utilisateur du jeu> -Destination <dossier de RoadDeck>
-#           -SansEcranGPS -SansRaccourcis -SansLancementAuto -PareFeu oui|non -Voix oui|non -Silencieux -Desinstaller [-Tout]
+#           -SansEcranGPS -SansRaccourcis -SansLancementAuto -LancementAuto oui|non -PareFeu oui|non -Voix oui|non
+#           -Silencieux -Desinstaller [-Tout]
+#           -Raccourcis <dossier>     raccourci créé dans ce dossier seulement (tests ; défaut : Bureau et menu Démarrer)
+#           -CleRegistre <clé>        clé du démarrage avec le jeu (défaut HKCU:\Software\RoadDeck ; « aucune » : rien écrit)
+#           -TrouverJeu               affiche le dossier du jeu trouvé et s'arrête (code 2 si introuvable)
+#           -SortieUtf8               sortie en UTF-8 (lue par RoadDeck-Setup.exe)
+# Chaque étape de l'installation affiche « Étape n/6 : ... » (barre de progression de RoadDeck-Setup.exe).
+# Codes de sortie : 0 terminé, 1 erreur, 2 jeu introuvable, 3 jeu lancé (fermez-le puis relancez).
 param(
     [string]$Game = "",
     [string]$Documents = "",
@@ -25,6 +34,11 @@ param(
     [switch]$SansEcranGPS,
     [switch]$SansRaccourcis,
     [switch]$SansLancementAuto,
+    [ValidateSet("", "oui", "non")][string]$LancementAuto = "",
+    [string]$Raccourcis = "",
+    [string]$CleRegistre = "HKCU:\Software\RoadDeck",
+    [switch]$TrouverJeu,
+    [switch]$SortieUtf8,
     [ValidateSet("", "oui", "non")][string]$PareFeu = "",
     [ValidateSet("", "oui", "non")][string]$Voix = "",
     [switch]$Silencieux,
@@ -33,6 +47,8 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
+if ($SortieUtf8) { try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch {} }
+if ($SansLancementAuto) { $LancementAuto = "non" }
 $here = $PSScriptRoot
 $gameName = "Euro Truck Simulator 2"
 if (-not $Destination) { $Destination = Join-Path $env:LOCALAPPDATA "Programs\RoadDeck" }
@@ -40,6 +56,7 @@ if (-not $Documents) { $Documents = Join-Path ([Environment]::GetFolderPath("MyD
 $manifest = Join-Path $Destination "install.json"
 
 function Say($m, $c = "Gray") { Write-Host $m -ForegroundColor $c }
+function Step($n, $m) { Write-Host "Étape $n/6 : $m" -ForegroundColor Cyan }
 function Ask($question, $default) {
     if ($Silencieux) { return $default }
     $d = if ($default) { "O/n" } else { "o/N" }
@@ -74,6 +91,12 @@ function Find-Game {
     foreach ($drive in "C", "D", "E", "F") { $c += "${drive}:\Games\$gameName", "${drive}:\SteamLibrary\steamapps\common\$gameName", "${drive}:\$gameName" }
     foreach ($d in $c) { if (Is-GameDir $d) { return (Resolve-Path $d).Path } }
     return $null
+}
+
+if ($TrouverJeu) {
+    $g = if ($Game) { $Game } else { Find-Game }
+    if (Is-GameDir $g) { Write-Output (Resolve-Path $g).Path; exit 0 }
+    exit 2
 }
 
 # Règles : RoadDeck 8080 / 8443 (appli), RoadDeck 80 (adresse courte http://roaddeck.local), RoadDeck mDNS (UDP 5353)
@@ -144,7 +167,7 @@ if ($Desinstaller) {
     # lancement avec Windows (case du lanceur RoadDeck.exe)
     Remove-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name "RoadDeck" -ErrorAction SilentlyContinue
     # démarrage avec le jeu (lu par le plugin de télémétrie)
-    Remove-Item -Path "HKCU:\Software\RoadDeck" -Recurse -ErrorAction SilentlyContinue
+    if ($CleRegistre -and $CleRegistre -ne "aucune") { Remove-Item -Path $CleRegistre -Recurse -ErrorAction SilentlyContinue }
     Stop-RoadDeck
     # arrêt du serveur s'il tourne depuis ce dossier
     Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($Destination, [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
@@ -173,16 +196,20 @@ if (-not (Test-Path (Join-Path $here "server\index.js"))) { Say "Lancez Installe
 
 if (-not $Game) { $Game = Find-Game }
 while (-not (Is-GameDir $Game)) {
-    if ($Silencieux) { Say "$gameName introuvable : relancez avec -Game ""C:\chemin\vers\$gameName""" Red; exit 1 }
+    if ($Silencieux) { Say "$gameName introuvable : relancez avec -Game ""C:\chemin\vers\$gameName""" Red; exit 2 }
     Say "$gameName introuvable automatiquement." Yellow
     $Game = (Read-Host "Collez le dossier du jeu (celui qui contient bin, base.scs, def.scs...)").Trim('"', ' ')
 }
 Say "Jeu : $Game"
 # jeu lancé depuis ce dossier (plugins verrouillés)
-if (Test-GameRunning $Game) { Say "$gameName est lancé : fermez le jeu puis relancez l'installation." Red; exit 1 }
+if (Test-GameRunning $Game) { Say "$gameName est lancé : fermez le jeu puis relancez l'installation." Red; exit 3 }
+# installation précédente (mise à jour) : ses choix sont gardés (pare-feu, fichiers installés dans le jeu)
+$previous = $null
+if (Test-Path $manifest) { try { $previous = Get-Content $manifest -Raw -Encoding UTF8 | ConvertFrom-Json } catch {} }
 
 $installed = @()
 # 1. programme
+Step 1 "programme"
 $same = (Resolve-Path $here).Path.TrimEnd("\") -ieq ([IO.Path]::GetFullPath($Destination)).TrimEnd("\")
 if (-not $same) {
     Stop-RoadDeck
@@ -195,6 +222,7 @@ if (-not $same) {
 }
 
 # 2. plugins
+Step 2 "plugin et mod dans le jeu"
 $plugins = Join-Path $Game "bin\win_x64\plugins"
 New-Item -ItemType Directory -Force $plugins | Out-Null
 Copy-Item (Join-Path $here "jeu\plugins\roaddeck_telemetry.dll") $plugins -Force
@@ -214,44 +242,53 @@ if ($screen) {
 }
 
 # 3. raccourcis (vers le lanceur RoadDeck.exe ; RoadDeck.bat pour un paquet sans lanceur)
+Step 3 "raccourcis"
 $target = Join-Path $Destination "RoadDeck.exe"
 if (-not (Test-Path (Join-Path $here "RoadDeck.exe"))) { $target = Join-Path $Destination "RoadDeck.bat" }
 if (-not $SansRaccourcis) {
-    foreach ($d in [Environment]::GetFolderPath("Desktop"), [Environment]::GetFolderPath("Programs")) {
-        if ($d) { Shortcut (Join-Path $d "RoadDeck.lnk") $target $Destination }
+    $dirs = if ($Raccourcis) { @($Raccourcis) } else { @([Environment]::GetFolderPath("Desktop"), [Environment]::GetFolderPath("Programs")) }
+    foreach ($d in $dirs) {
+        if ($d) { New-Item -ItemType Directory -Force $d | Out-Null; Shortcut (Join-Path $d "RoadDeck.lnk") $target $Destination }
     }
-    Say "Raccourcis « RoadDeck » créés (Bureau, menu Démarrer)" Green
+    Say "Raccourcis « RoadDeck » créés ($(if ($Raccourcis) { $Raccourcis } else { 'Bureau, menu Démarrer' }))" Green
 }
 
 # 3b. démarrage avec le jeu : le plugin de télémétrie lit HKCU\Software\RoadDeck au chargement du jeu (plugin/autolaunch.h).
 # Le choix de l'utilisateur (case « Démarrer avec le jeu » du lanceur, LaunchWithGame) est gardé d'une version à l'autre.
-try {
-    $rk = "HKCU:\Software\RoadDeck"
+Step 4 "démarrage avec le jeu"
+if ($CleRegistre -eq "aucune") { Say "Démarrage avec le jeu : registre non modifié (-CleRegistre aucune)" Yellow }
+else { try {
+    $rk = $CleRegistre
     if (-not (Test-Path $rk)) { New-Item -Path $rk | Out-Null }
     $launch = if ($target -like "*.exe") { "`"$target`" --tray" } else { "wscript.exe `"$(Join-Path $Destination "RoadDeck-sans-fenetre.vbs")`"" }
     Set-ItemProperty -Path $rk -Name LaunchCommand -Value $launch -Type String
     Set-ItemProperty -Path $rk -Name Port -Value 8080 -Type DWord
-    if ($SansLancementAuto) { Set-ItemProperty -Path $rk -Name LaunchWithGame -Value 0 -Type DWord }
+    if ($LancementAuto) { Set-ItemProperty -Path $rk -Name LaunchWithGame -Value $(if ($LancementAuto -eq "oui") { 1 } else { 0 }) -Type DWord }
     elseif ($null -eq (Get-ItemProperty -Path $rk -Name LaunchWithGame -ErrorAction SilentlyContinue)) { Set-ItemProperty -Path $rk -Name LaunchWithGame -Value 1 -Type DWord }
     $autoOn = (Get-ItemProperty -Path $rk -Name LaunchWithGame).LaunchWithGame -ne 0
     Say ("Démarrage avec le jeu : " + $(if ($autoOn) { "activé (case « Démarrer avec le jeu » de la fenêtre RoadDeck pour le couper)" } else { "désactivé" })) Green
-} catch { Say "Démarrage avec le jeu non configuré ($_) : lancez RoadDeck une fois, il s'enregistre tout seul." Yellow }
+} catch { Say "Démarrage avec le jeu non configuré ($_) : lancez RoadDeck une fois, il s'enregistre tout seul." Yellow } }
 
-# 4. pare-feu
-$fw = $false
+# 4. pare-feu (règles déjà ouvertes par une installation précédente : gardées et notées pour la désinstallation)
+Step 5 "pare-feu"
+$fw = [bool]($previous -and $previous.firewall)
 $wantFw = if ($PareFeu) { $PareFeu -eq "oui" } else { Ask "Autoriser le téléphone/la tablette à se connecter (règle du pare-feu Windows, réseau privé, droits administrateur) ?" $true }
 if ($wantFw) {
-    $fw = Firewall $true
-    if ($fw) { Say "Pare-feu : ports 8080, 8443 et 80 et mDNS (roaddeck.local) ouverts en réseau privé" Green } else { Say "Pare-feu non modifié (droits refusés) : relancez l'installation ou autorisez Node.js quand Windows le demande." Yellow }
+    $ok = Firewall $true
+    if ($ok) { $fw = $true }
+    if ($ok) { Say "Pare-feu : ports 8080, 8443 et 80 et mDNS (roaddeck.local) ouverts en réseau privé" Green } else { Say "Pare-feu non modifié (droits refusés) : relancez l'installation ou autorisez Node.js quand Windows le demande." Yellow }
 }
 
 # 5. voix
+Step 6 "voix de guidage"
 $wantVoice = if ($Voix) { $Voix -eq "oui" } else { Ask "Télécharger la voix de guidage RoadDeck (Piper + voix Siwis, environ 90 Mo) ? Sinon, la voix du navigateur est utilisée." $true }
 if ($wantVoice) {
     try { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Destination "server\tools\install-piper.ps1") -Minimal; if ($LASTEXITCODE) { throw "code $LASTEXITCODE" } }
     catch { Say "Voix non installée ($_). Elle pourra l'être plus tard depuis la page Carte et mods de RoadDeck." Yellow }
 }
 
+# fichiers installés lors d'une version précédente et toujours présents : gardés pour la désinstallation
+if ($previous -and $previous.files) { foreach ($f in @($previous.files)) { if ($f -and ($installed -notcontains $f) -and (Test-Path $f)) { $installed += $f } } }
 [ordered]@{ version = $version; date = (Get-Date).ToString("s"); game = $Game; documents = $Documents; destination = $Destination; files = $installed; firewall = $fw } |
     ConvertTo-Json | Set-Content -Encoding UTF8 $manifest
 

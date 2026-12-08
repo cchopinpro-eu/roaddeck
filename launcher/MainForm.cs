@@ -176,7 +176,8 @@ namespace RoadDeck.Launcher
             base.OnFormClosing(e);
         }
 
-        void Quit()
+        // aussi appelé par l'installeur RoadDeck-Setup.exe avant une mise à jour (Program.cs : événement Quit.<pid>)
+        public void Quit()
         {
             if (quitting) return;
             quitting = true;

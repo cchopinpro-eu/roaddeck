@@ -13,6 +13,13 @@ Ce qu'il faut
 
 Installation
 ------------
+Le plus simple : RoadDeck-Setup.exe (un seul fichier, double-clic), sur
+https://github.com/cchopinpro-eu/roaddeck/releases/latest/download/RoadDeck-Setup.exe
+Il fait exactement la même installation que ci-dessous, sans décompresser ni lancer de .bat. L'exe n'est
+pas signé : si Windows affiche « Windows a protégé votre ordinateur », cliquez sur « Informations
+complémentaires », puis « Exécuter quand même ».
+
+Avec ce dossier (version « portable » en zip) :
 1. Fermez le jeu.
 2. Double-cliquez sur Installer.bat. L'assistant :
    - trouve le jeu (Steam ou autre dossier ; sinon il vous demande son dossier) ;
@@ -34,6 +41,9 @@ Installation
    Pour la carte sur l'écran GPS de la cabine, activez « RoadDeck Screen » dans le gestionnaire de mods.
 
 Sans la fenêtre : RoadDeck.bat (console) ou RoadDeck-sans-fenetre.vbs, et Arreter-RoadDeck.bat.
+
+Mise à jour : double-cliquez sur le RoadDeck-Setup.exe de la nouvelle version (ou relancez Installer.bat
+depuis son zip décompressé). RoadDeck s'arrête s'il tourne ; la carte, les réglages et la voix sont gardés.
 
 Lien roaddeck.digi-nord.eu/go : toutes les 5 minutes, RoadDeck envoie à l'API RoadDeck l'adresse locale
 du PC (192.168.x.y), un nom anonyme (PC-xxxx) et un identifiant aléatoire, gardés au plus 10 minutes en

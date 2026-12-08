@@ -60,7 +60,7 @@ Réglages : `ROADDECK_MDNS=0` (coupe), `ROADDECK_MDNS_NAME` (nom ; défaut `road
 instance de test), `ROADDECK_SHORT_PORT` (défaut 80 sur l'instance principale, 0 = aucune).
 
 **Pare-feu.** Windows doit laisser entrer UDP 5353 vers `node.exe` (et TCP 80 pour l'adresse sans port).
-`Installer.bat` ajoute les règles « RoadDeck mDNS » et « RoadDeck 80 » à côté de « RoadDeck 8080/8443 » ; le lanceur
+`RoadDeck-Setup.exe` (ou `Installer.bat`) ajoute les règles « RoadDeck mDNS » et « RoadDeck 80 » à côté de « RoadDeck 8080/8443 » ; le lanceur
 a le lien « Pare-feu » (droits administrateur demandés) pour les installations existantes.
 
 ### Résultats des tests (06/12)

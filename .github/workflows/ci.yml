@@ -58,14 +58,16 @@ jobs:
           python-version: '3.12'
       - name: Outils Python du mod RoadDeck Screen
         run: python -m pip install --disable-pip-version-check pillow fonttools brotli
-      - name: Paquet de release (sans publication)
+      - name: Installeur et paquet de release (sans publication)
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\release.ps1 -Sortie dist-release
-      - name: Paquet en artefact (7 jours)
+      - name: Installeur et paquet en artefact (7 jours)
         uses: actions/upload-artifact@v4
         with:
           name: roaddeck-win64-${{ github.sha }}
           path: |
+            dist-release/RoadDeck-Setup-*.exe
+            dist-release/RoadDeck-Setup-*.exe.sha256
             dist-release/RoadDeck-*-win64.zip
             dist-release/RoadDeck-*-win64.zip.sha256
           retention-days: 7
