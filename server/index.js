@@ -172,6 +172,12 @@ const guidance = new Guidance(router, (why) => {
   }
   navPersist(why);
 });
+// Recalculs dans le journal (diagnostic : sorties d'itinéraire réelles ou faux recalculs)
+guidance.onRecalc = (now, why, o) => {
+  const d = guidance.dest;
+  if (!d || d.source === 'demo') return;
+  console.log(`[GPS] recalcul (${why === 'rapide' ? 'détection rapide' : 'écart'}) vers « ${d.name} » : écart ${Number.isFinite(o.off) ? Math.round(o.off) + ' m' : 'inconnu'} en (${Math.round(o.x)}, ${Math.round(o.z)}), nouvel itinéraire ${Math.round(o.length)} m (n° ${guidance.recalcs})`);
+};
 
 // Destination active mémorisée (data/nav-active.json) : le guidage reprend tout seul après une relance du serveur.
 // Écrite au démarrage du guidage, effacée quand l'utilisateur l'arrête ou à l'arrivée. Les trajets de démo ne
@@ -458,6 +464,9 @@ function vtcPlacesNow() {
 const vtcClientVoice = (v) => require('./vtcprofiles').clientVoice(v, (id) => !!(tts.voices && tts.voices.has(id)), tts.voice);
 const vtc = new Vtc({
   router, guidance, places: vtcPlacesNow, file: VTC_FILE,
+  // monde des lieux : null (aucune demande) tant que, en direct, le monde de carte n'a pas été vérifié sur la position du
+  // camion (mapdata.confirmed) ; une course tirée dans un autre monde est annulée sans frais (vtc.js, _checkWorld)
+  world: () => (!router.ready || !graphWorld ? null : GRAPH_SRC !== 'local' || mode !== 'live' ? graphWorld : mapdata.confirmed && graphWorld === mapdata.world ? graphWorld : null),
   say: (text, urgent, voice) => pcVoice.announce(text, urgent, voice ? vtcClientVoice(voice) : undefined),
   prefetch: (text, voice) => { const o = vtcClientVoice(voice); if (pcVoice.active) tts.synth(text, o && o.voice).catch(() => {}); },
   // portière : ouverture, petit délai, fermeture (vrais enregistrements, server/sounds/vtc/), protégées comme le client
@@ -497,10 +506,10 @@ modules.onChange((id, on) => {
 function vtcInput(p) {
   const s = normalize(p, mode);
   return {
-    mode, paused: s.paused, pos: { x: s.pos.x, y: s.pos.y, z: s.pos.z, hd: s.pos.hd }, speedKmh: s.speedKmh, limitKmh: s.limitKmh,
+    mode, paused: s.paused || gameAway(), pos: { x: s.pos.x, y: s.pos.y, z: s.pos.z, hd: s.pos.hd }, speedKmh: s.speedKmh, limitKmh: s.limitKmh,
     hazard: s.lights.hazard, hazardKnown: Object.prototype.hasOwnProperty.call(p, 'hz'), gameTime: s.gameTime, timeScale: s.timeScale,
     wear: { cabin: s.wear.cabin, chassis: s.wear.chassis },
-    fuelL: s.fuel.l, fuelLkm: s.fuel.l100 / 100, parkBrake: s.parkBrake,
+    fuelL: s.fuel.l, fuelLkm: s.fuel.l100 / 100, parkBrake: s.parkBrake, reversing: !!s.reversing,
     // météo : le plugin ne la transmet pas ; si un jour un champ « rain » (0 à 1) arrive, le VTC s'en sert
     rain: Number.isFinite(+p.rain) ? +p.rain : null,
   };
@@ -511,12 +520,21 @@ function truckPos() {
   return p ? { x: num(p.x), y: num(p.y), z: num(p.z), hd: num(p.hd) } : null;
 }
 
+// Jeu interrompu : il a envoyé des données puis plus rien depuis 3 s (pause, alt-tab, écran de chargement, jeu fermé).
+// L'écran passe en Démo, mais le camion de démo ne conduit pas ce qui a été lancé pour le jeu : le guidage reste figé
+// (Guidance.update, gameAway), la course VTC et les packs le voient comme une pause. Avant, le camion de démo repartait
+// du début de l'itinéraire en cours : recalcul depuis sa position, puis de nouveau au retour du jeu.
+function gameAway() {
+  return mode !== 'live' && lastLiveAt > 0;
+}
+
 // Démo : destination tirée au hasard à quelques kilomètres, le camion de démo suit l'itinéraire
 const demoNav = { nextAt: 0, n: 0 };
 function demoGuidance(now) {
   if (!router.ready) return;
   demo.hazardAtEnd = vtc.phase === 'pickup' || vtc.phase === 'ride' || extras.hazardAtEnd();   // course VTC ou tournée : arrêt + feux de détresse au bout
   if (!guidance.active && (vtc.phase === 'pickup' || vtc.phase === 'ride' || vtc.phase === 'request')) return; // pas de trajet de démo pendant une course
+  if (guidance.active && gameAway() && guidance.dest && guidance.dest.source !== 'demo') return; // guidage du jeu figé : pas suivi
   if (guidance.active) {
     if (guidance.route && demo.pathId !== guidance.route) demo.followPath(guidance.route.pts, guidance.route);
     demoNav.nextAt = 0;
@@ -1071,11 +1089,14 @@ setInterval(() => {
   if (!p) return;
   updateTrace(p);
   navResume();
-  const gd = guidance.update(truckPos(), now);
+  const away = gameAway();
+  const gd = guidance.update(truckPos(), now, { gameAway: away });
   const mi = missionInfo(p);
   pcVoice.tick(gd, Math.abs(num(p.spd)) * 3.6);
   if (modules.isOn('vtc')) try { vtc.tick(vtcInput(p), now); } catch (e) { console.error('[VTC] erreur :', e); }
-  try { extras.tick(normalize(p, mode), p, gd, now); } catch (e) { console.error('[PACKS] erreur :', e); }
+  const ns = normalize(p, mode);
+  if (away) ns.paused = true; // jeu interrompu : packs en pause (le camion de démo ne livre pas les colis)
+  try { extras.tick(ns, p, gd, now); } catch (e) { console.error('[PACKS] erreur :', e); }
   if (!wss.clients.size) { trace.pending = []; return; }
   const msg = normalize(p, mode);
   if (gd) msg.gd = gd;

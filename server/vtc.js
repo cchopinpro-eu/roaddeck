@@ -53,6 +53,11 @@ const CFG = {
   sickSlowS: 150,            // ... plus de 150 s = la note baisse
   sickStopS: 15,             // ... temps d'arrêt avant de repartir
   jamKmh: 8, jamS: 45, jamNearM: 150, jamEveryS: 180, // embouteillage : < 8 km/h pendant 45 s loin de l'arrêt
+  jamMoveM: 15,              // ... en avançant d'au moins 15 m (bouchon) : à l'arrêt complet (feu rouge), rien
+  jamZoneM: 600,             // ... arêtes évitées : les 600 m d'itinéraire devant le camion
+  jamDelayM: 300,            // ... temps perdu estimé sur 300 m parcourus à la vitesse relevée (estimation prudente)
+  jamGainS: 60, jamGainK: 0.85, // ... déviation seulement si elle fait gagner au moins 60 s et 15 % du temps restant
+  jamRetryS: 60,             // ... sinon nouvel examen 60 s plus tard
   lineFirstS: 20, lineGapS: 45, lineMax: 2,          // répliques pendant la course
   defaultTimeScale: 19,      // échelle de temps du jeu si la télémétrie ne la donne pas
 };
@@ -229,6 +234,7 @@ class Vtc {
    * @param {object} [o.router]   Router (routes, points de route)
    * @param {object} [o.guidance] Guidance (guidage vers les arrêts ; source « vtc »)
    * @param {() => object[]} [o.places] lieux du monde actif (buildPlaces)
+   * @param {() => (string|null)} [o.world] monde de carte actif (europe, idf...) ; null = pas encore vérifié (aucune demande)
    * @param {string} [o.file]     fichier de persistance (data/vtc.json) ; null = en mémoire
    * @param {(text: string, urgent?: boolean, voice?: {g: string, v: number}) => void} [o.say]  voix (PC) ;
    *        voice : voix du client (genre, numéro), absente pour la voix de l'appli
@@ -240,6 +246,8 @@ class Vtc {
     this.router = o.router || null;
     this.guidance = o.guidance || null;
     this.placesFn = o.places || (() => []);
+    this.worldFn = o.world || null;
+    this.world = null;         // monde de carte des lieux tirés (demande, course, réservations)
     this.file = o.file || null;
     this.say = o.say || (() => {});
     this.prefetch = o.prefetch || (() => {});
@@ -418,7 +426,7 @@ class Vtc {
   _startRide(o, now) {
     const clients = o.clients.map((c) => ({ ...c, aboard: false, done: false, ev: newEv(), drivenM: 0, boardedAt: 0, droppedAt: 0, lines: 0, ctx: {}, jamS: 0 }));
     this.ride = {
-      id: o.id, kind: o.kind, category: o.category, surge: o.surge, event: o.event || '', est: o.price, via: o.via || null,
+      id: o.id, kind: o.kind, category: o.category, surge: o.surge, event: o.event || '', est: o.price, via: o.via || null, world: o.world || null,
       clients, stops: o.stops.map((s) => ({ ...s, done: false })), si: 0, booking: o.booking || null, plan: o.plan || null, lost: o.lost || null,
       approachS: o.approachS, approachM: o.approachM, tripM: o.tripM, tripS: o.tripS,
       acceptedAt: now, near: false, stopSince: 0, hazSince: 0, hint: '', arrivedAt: 0, arrivedGt: 0,
@@ -819,6 +827,7 @@ class Vtc {
   }
 
   _present(o, now) {
+    if (this.world) o.world = this.world;
     this.offer = o;
     this.phase = 'request';
     this.sound('ring');
@@ -841,12 +850,16 @@ class Vtc {
   tick(st, now = Date.now()) {
     this._now = now;
     if (st) { this.lastIn = st; this.hazardKnown = st.hazardKnown !== false; }
+    const w = this.worldFn ? this.worldFn() : undefined;
+    if (w) this._checkWorld(w, now);
+    const worldOk = w !== null;  // monde pas encore vérifié : aucune demande (lieux peut-être d'une autre carte)
     this._service(st, now);
     this._fuel(st, now);
     this._bookingsTick(st, now);
     const ph = this.phase;
     if (ph === 'offline') return;
     if (ph === 'idle') {
+      if (!worldOk) return;
       if (this.pendingReturn && st) { const o = this._makeReturn(st, now); this.pendingReturn = null; if (o) { this._present(o, now); return; } }
       if (this._startDueBooking(st, now)) return;
       if (now >= this.nextAt && !this.onBreak && this._serviceState() !== 'force') {
@@ -1024,7 +1037,8 @@ class Vtc {
   _stopAt(st, pt, now, stop) {
     const r = this.ride;
     const d = hyp(st.pos, pt);
-    const near = d <= this.cfg.stopRadiusM;
+    const rad = this._stopRadius(pt);
+    const near = d <= rad;
     const stopped = Math.abs(st.speedKmh || 0) < this.cfg.stopKmh;
     if (near && stopped) { if (!r.stopSince) r.stopSince = now; } else r.stopSince = 0;
     if (near && stopped && st.hazard) { if (!r.hazSince) r.hazSince = now; } else r.hazSince = 0;
@@ -1042,7 +1056,7 @@ class Vtc {
       else if (stop.type === 'drop') this._sayApp(`${r.clients.filter((x) => x.aboard).length > 1 ? `Arrêt de ${c.name}` : 'Destination atteinte'}. ${how} pour déposer ${c.name}.`);
       else if (stop.type === 'deliver') this._sayApp(`Vous êtes arrivé. ${how} pour rendre ${r.lost ? r.lost.item : 'l’objet'} à ${c.name}.`);
     }
-    if (!near && r.near && d > this.cfg.stopRadiusM * 3) r.near = false;
+    if (!near && r.near && d > rad * 3) r.near = false;
     if (this.hazardKnown) return !!(r.hazSince && now - r.hazSince >= this.cfg.hazardHoldS * 1000);
     return !!(r.stopSince && now - r.stopSince >= this.cfg.noHazardStopS * 1000);
   }
@@ -1299,8 +1313,57 @@ class Vtc {
     }
   }
 
-  // Embouteillage : vitesse réelle < 8 km/h pendant 45 s, loin de l'arrêt, guidage actif. Message + recalcul de
-  // l'itinéraire ; ce temps ne compte ni dans le retard ni dans la ponctualité du client pressé.
+  // Monde de carte changé (Europe <-> mod Île-de-France, carte régénérée) : les lieux tirés dans l'ancien monde n'existent
+  // pas ici (le 08/12 : prise en charge « SellPlan Erfurt » à 40 m d'une chaussée à sens unique d'idf, 7 km de détour,
+  // client injoignable). Demande retirée, course annulée sans frais ni pénalité (rien dans l'historique ni les totaux),
+  // réservations de l'autre monde retirées ; nouvelle demande quelques secondes plus tard, dans le bon monde.
+  _checkWorld(w, now) {
+    const prev = this.world;
+    this.world = w;
+    const stale = (x) => !!(x && x.world && x.world !== w);
+    if (stale(this.offer)) {
+      this.log(`[VTC] demande ${this.offer.id} retirée : lieux de la carte « ${this.offer.world} », carte active « ${w} »`);
+      this.offer = null;
+      this.phase = this.online ? 'idle' : 'offline';
+      this.nextAt = now + 4000;
+      this._changed('world');
+    }
+    if (stale(this.ride)) {
+      const r = this.ride;
+      this.ride = null;
+      this._unguide();
+      this._sayApp(`Course de ${r.clients.map((c) => c.name).join(' et ')} annulée : vous avez changé de carte. Aucun frais. Une nouvelle course va vous être proposée.`, true);
+      this.log(`[VTC] course ${r.id} annulée sans frais : lieux de la carte « ${r.world} », carte active « ${w} »`);
+      this.phase = this.online && !this.goOffline ? 'idle' : 'offline';
+      if (this.phase === 'offline') { this.online = false; this.goOffline = false; }
+      this.nextAt = now + 4000;
+      this._save();
+      this._changed('world');
+    }
+    const keep = this.data.bookings.filter((b) => !stale(b));
+    if (keep.length !== this.data.bookings.length) {
+      this.log(`[VTC] ${this.data.bookings.length - keep.length} réservation(s) d'une autre carte retirée(s)`);
+      this.data.bookings = keep;
+      this._save();
+      this._changed('world');
+    }
+    if (stale(this.pendingReturn)) this.pendingReturn = null;
+    return prev !== w;
+  }
+
+  // Rayon d'arrêt : 30 m autour du lieu, plus l'écart entre le lieu et le bout de l'itinéraire du GPS (lieu un peu en
+  // retrait de la route, accroché à la chaussée accessible), 50 m de plus au maximum
+  _stopRadius(pt) {
+    const g = this.guidance, R0 = this.cfg.stopRadiusM;
+    if (!g || !g.active || !g.route || !g.dest || g.dest.source !== 'vtc' || g.dest.x !== pt.x || g.dest.z !== pt.z) return R0;
+    const P = g.route.pts, n = P.length;
+    return n >= 2 ? R0 + Math.min(50, Math.hypot(P[n - 2] - pt.x, P[n - 1] - pt.z)) : R0;
+  }
+
+  // Embouteillage : vitesse réelle < 8 km/h pendant 45 s, loin de l'arrêt, en avançant au pas (pas arrêté à un feu), ni
+  // en marche arrière. Ce temps ne compte ni dans le retard ni dans la ponctualité du client pressé. L'itinéraire n'est
+  // changé que si un autre, qui évite les 600 m devant le camion, fait vraiment gagner du temps (_jamDetour) ; sinon,
+  // rien n'est dit (avant : « Recalcul de l'itinéraire » à chaque fois, même en pleine manœuvre ou à un demi-tour).
   _jam(st, now) {
     const r = this.ride, J = r.jam;
     const stop = r.stops[r.si];
@@ -1308,17 +1371,22 @@ class Vtc {
     const far = stop && hyp(st.pos, stop.pt) > this.cfg.jamNearM;
     const sick = r.incident && r.incident.type === 'sick' && r.incident.state !== 'done';
     const noshow = r.incident && r.incident.type === 'noshow' && r.incident.state === 'waiting';
-    if (v < this.cfg.jamKmh && far && !sick && !noshow && !st.paused && !st.parkBrake && !(st.hazard && v < 1)) {
-      if (!J.since) J.since = now;
+    if (v < this.cfg.jamKmh && far && !sick && !noshow && !st.paused && !st.parkBrake && !st.reversing && !(st.hazard && v < 1)) {
+      if (!J.since) { J.since = now; J.movedM = 0; J.from = { x: st.pos.x, z: st.pos.z }; }
+      if (J.from) { const d = hyp(st.pos, J.from); if (d >= 2) { if (d < 50) J.movedM = (J.movedM || 0) + d; J.from = { x: st.pos.x, z: st.pos.z }; } }
       const slowS = (now - J.since) / 1000;
       if (slowS >= this.cfg.jamS && now - J.lastAt > this.cfg.jamEveryS * 1000) {
+        const alt = (J.movedM || 0) >= this.cfg.jamMoveM ? this._jamDetour(st, slowS, J.movedM) : null;
+        if (!alt) { J.lastAt = now - (this.cfg.jamEveryS - this.cfg.jamRetryS) * 1000; return; }
         J.lastAt = now; J.count++;
         if (!r.incidents.includes('jam')) r.incidents.push('jam');
         const aboard = r.clients.filter((c) => c.aboard);
-        this._sayApp(`Embouteillage signalé${aboard.length ? ' : le client est prévenu' : ''}. Recalcul de l’itinéraire.`);
+        const min = Math.max(1, Math.round(alt.gainS / 60));
+        this._sayApp(`Embouteillage devant vous${aboard.length ? ', le client est prévenu' : ''}. Itinéraire plus rapide : environ ${min} minute${min > 1 ? 's' : ''} de gagnée${min > 1 ? 's' : ''}.`);
         const c = aboard.find((x) => x.lines < this.cfg.lineMax && (P.LINES[x.profile.id] || {}).mid && P.LINES[x.profile.id].mid.jam);
         if (c) { c.lines++; r.lastLineAt = now; this._sayClient(c, pick(P.LINES[c.profile.id].mid.jam, this.rnd)); }
-        this._guideNext();
+        this.guidance.reroute(alt.route, now);
+        this.log(`[VTC] embouteillage : déviation de ${Math.round(alt.route.length)} m, ${Math.round(alt.gainS)} s gagnées`);
         this._changed('jam');
       }
     } else if (J.since) {
@@ -1326,6 +1394,39 @@ class Vtc {
       if (slowS >= this.cfg.jamS) { J.totalS += slowS; for (const c of r.clients) if (c.aboard) c.jamS = (c.jamS || 0) + slowS; }
       J.since = 0;
     }
+  }
+
+  // Déviation pour embouteillage : guidage VTC actif, camion sur l'itinéraire et hors d'un carrefour (pas en pleine
+  // manœuvre ni dans un demi-tour) ; itinéraire qui évite les arêtes des 600 m devant ; gardé seulement s'il bat le
+  // temps restant, bouchon compris (300 m parcourus à la vitesse relevée), d'au moins 60 s et 15 %. -> { route, gainS }
+  _jamDetour(st, slowS, movedM) {
+    const g = this.guidance, R = this.router;
+    if (!g || !R || !R.ready || !g.active || !g.route || !g.dest || g.dest.source !== 'vtc' || g.status !== 'ok' || !(g.off < 20)) return null;
+    const rt = g.route, s = g.s, zone = this.cfg.jamZoneM;
+    if (rt.maneuvers.some((m) => m.type !== 'arrive' && m.s > s - 40 && m.s < s + 60)) return null;
+    if (rt.maneuvers.some((m) => m.type === 'uturn' && Math.abs(m.s - s) < 200)) return null;
+    if (rt.length - s < zone + 300 || !Array.isArray(rt.edgeIds)) return null;
+    const avoid = new Set();
+    let acc = 0;
+    for (const e of rt.edgeIds) {
+      const L = R.eLen[e] || 0;
+      if (acc + L > s && acc < s + zone) avoid.add(e);
+      acc += L;
+      if (acc > s + zone) break;
+    }
+    if (!avoid.size) return null;
+    let alt = null;
+    try { alt = R.route({ x: st.pos.x, z: st.pos.z, hd: st.pos.hd, y: st.pos.y }, { x: g.dest.x, z: g.dest.z }, { avoid }); } catch { return null; }
+    if (!alt || !alt.ok || !Array.isArray(alt.edgeIds)) return null;
+    if (alt.edgeIds.filter((e) => avoid.has(e)).length > 1) return null; // ne contourne pas le bouchon
+    const snap = g.snapshot();
+    if (!snap) return null;
+    const vJam = Math.max(1.5, movedM / Math.max(1, slowS));
+    const jz = Math.min(zone, this.cfg.jamDelayM);
+    const jammedS = snap.remT + jz / vJam - jz * (rt.timeS / Math.max(1, rt.length));
+    const gainS = jammedS - alt.timeS;
+    if (gainS < this.cfg.jamGainS || alt.timeS > jammedS * this.cfg.jamGainK) return null;
+    return { route: alt, gainS };
   }
 
   // Incidents en cours ; renvoie true si la course est terminée ici
@@ -1549,7 +1650,7 @@ class Vtc {
       if (r.incident && r.incident.type === 'lost' && r.kind !== 'return') {
         const c = paid[paid.length - 1] || r.clients[0];
         const item = pick(P.LOST_ITEMS, this.rnd);
-        this.pendingReturn = { client: { name: c.name, full: c.full, rating: c.rating, gender: c.gender, voice: c.voice, profile: c.profile }, item, from: r.stops[r.stops.length - 1].pt, category: r.category.id };
+        this.pendingReturn = { client: { name: c.name, full: c.full, rating: c.rating, gender: c.gender, voice: c.voice, profile: c.profile }, item, from: r.stops[r.stops.length - 1].pt, category: r.category.id, world: r.world || null };
         rec.incidents.push('lost');
       }
       this.log(`[VTC] course ${r.id} terminée : ${euros(fare)} + ${euros(tip)} de pourboire${bonus ? ` + ${euros(bonus)} de bonus` : ''}, ${stars == null ? '-' : stars + '★'}, net ${euros(rec.net)} (carburant ${fuelL} L${fuelEst ? ' estimé' : ''}), +${rec.xp} XP (${JSON.stringify(r.ev)})`);

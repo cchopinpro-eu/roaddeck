@@ -15,11 +15,15 @@ const zlib = require('zlib');
 const names = require('./placenames'); // noms d'entreprises et de lieux normalisés
 
 const MAP_DIR = process.env.ROADDECK_MAP_DIR || path.join(__dirname, 'data', 'map'); // ROADDECK_MAP_DIR : tests, CI
-const STATE_FILE = path.join(MAP_DIR, 'state.json');
+const STATE_FILE = process.env.ROADDECK_MAP_STATE || path.join(MAP_DIR, 'state.json'); // ROADDECK_MAP_STATE : serveurs de test
 const WINDOW = 24;          // positions retenues (espacées d'au moins 15 m)
 const SWITCH_MIN = 8;       // positions minimales avant de changer de monde
 const SWITCH_RATIO = 0.75;  // part des positions sur une route du nouveau monde pour basculer
 const KEEP_RATIO = 0.45;    // ... alors que l'actuel tombe en dessous
+// Monde de départ (dernier utilisé, ou Europe par défaut) pas encore vérifié : confirmé ou corrigé dès 3 positions
+// (~45 m de route), sans attendre les 8 positions d'un changement en cours de route. Tant qu'il n'est pas confirmé, le
+// VTC ne tire aucune course (index.js) : le 08/12, une course « Erfurt -> Leipzig » a été proposée sur la carte idf.
+const CONFIRM_MIN = 3;
 
 class MapData {
   constructor(onWorld) {
@@ -57,6 +61,7 @@ class MapData {
     const first = this.override !== 'auto' ? this.override : this.byId.has(st.world) ? st.world : this.byId.has('europe') ? 'europe' : (this.worlds[0] || {}).id;
     this.world = first || null;
     this.reason = this.override !== 'auto' ? 'manuel' : st.world ? 'dernier utilisé' : 'par défaut';
+    this.confirmed = this.override !== 'auto' || this.worlds.length <= 1; // monde actif vérifié sur la position du camion
   }
 
   // Carte régénérée pendant que le serveur tourne (mapgen.js) : relit worlds.json et les grilles de présence. La
@@ -93,11 +98,21 @@ class MapData {
     for (const w of this.worlds) hits[w.id] = this.onRoad(w.id, x, z);
     this.samples.push(hits);
     if (this.samples.length > WINDOW) this.samples.shift();
-    if (this.override !== 'auto' || this.samples.length < SWITCH_MIN) return;
+    if (this.override !== 'auto' || this.samples.length < (this.confirmed ? SWITCH_MIN : CONFIRM_MIN)) return;
     const ratio = (id) => this.samples.reduce((a, s) => a + (s[id] ? 1 : 0), 0) / this.samples.length;
     const cur = this.world ? ratio(this.world) : 0;
     let best = null, br = 0;
     for (const w of this.worlds) { const r = ratio(w.id); if (r > br) { br = r; best = w.id; } }
+    if (!this.confirmed) {
+      // monde de départ à vérifier : celui qui porte le plus de positions ; à égalité (les deux cartes ont des routes à
+      // cet endroit), on attend une position qui les départage, le monde de départ n'étant gardé qu'au bout de 24
+      let other = 0;
+      for (const w of this.worlds) if (w.id !== this.world) other = Math.max(other, ratio(w.id));
+      if (cur >= SWITCH_RATIO && cur > other) { this.confirmed = true; return; }
+      if (best && best !== this.world && br >= SWITCH_RATIO && br > cur) { this._set(best, `détecté au départ (${Math.round(br * 100)} % des positions sur ses routes)`); return; }
+      if (this.samples.length >= WINDOW && cur >= SWITCH_RATIO) this.confirmed = true;
+      return;
+    }
     if (best && best !== this.world && br >= SWITCH_RATIO && cur <= KEEP_RATIO) this._set(best, `détecté (${Math.round(br * 100)} % des positions sur ses routes)`);
   }
 
@@ -106,6 +121,7 @@ class MapData {
     const changed = id !== this.world;
     this.world = id;
     this.reason = reason;
+    this.confirmed = true;
     this.samples = [];
     this._save();
     if (changed) this.onWorld(id, reason);
@@ -125,7 +141,7 @@ class MapData {
     const ratios = {};
     for (const w of this.worlds) ratios[w.id] = this.samples.length ? Math.round((this.samples.reduce((a, s) => a + (s[w.id] ? 1 : 0), 0) / this.samples.length) * 100) / 100 : null;
     return {
-      world: this.world, override: this.override, reason: this.reason, samples: this.samples.length, ratios, version: this.version,
+      world: this.world, override: this.override, reason: this.reason, confirmed: this.confirmed, samples: this.samples.length, ratios, version: this.version,
       worlds: this.worlds.map((w) => ({ id: w.id, name: w.name, bounds: w.bounds, sources: w.sources })),
     };
   }

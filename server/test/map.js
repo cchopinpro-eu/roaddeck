@@ -76,6 +76,21 @@ const routeKm = (r, a, b) => { const x = r.route({ x: a.x, z: a.z }, { x: b.x, z
   changed = null;
   for (let k = 0; k < 30; k++) m.observe(p.x + k * 0.1, p.z);
   ok(m.onRoad('europe', p.x, p.z) ? changed === 'europe' : true, `retour en Europe (Paris du jeu de base) : ${m.world}`);
+  // Démarrage sur le monde par défaut (Europe) alors que le camion roule sur idf (08/12 : course VTC tirée en Europe) :
+  // monde non confirmé, corrigé dès 3 positions ; un monde déjà juste est confirmé dès 3 positions
+  const m2 = new MapData((w) => { changed = w; });
+  m2.override = 'auto'; m2.world = 'europe'; m2.reason = 'par défaut'; m2.confirmed = false; m2._save = () => {};
+  changed = null;
+  const pts = [];
+  for (let i = 0; i < e.flat.length && pts.length < 3; i += 2) if (m2.onRoad('idf', e.flat[i], e.flat[i + 1]) && !m2.onRoad('europe', e.flat[i], e.flat[i + 1])) pts.push([e.flat[i], e.flat[i + 1]]);
+  for (const [x, z] of pts.slice(0, 2)) m2.observe(x, z);
+  ok(!m2.confirmed && m2.world === 'europe', 'monde par défaut : pas encore confirmé après 2 positions');
+  if (pts[2]) m2.observe(pts[2][0], pts[2][1]);
+  ok(pts.length === 3 && changed === 'idf' && m2.world === 'idf' && m2.confirmed, `monde par défaut corrigé dès 3 positions : ${m2.world}`);
+  const m3 = new MapData(() => {});
+  m3.override = 'auto'; m3.world = 'idf'; m3.reason = 'dernier utilisé'; m3.confirmed = false; m3._save = () => {};
+  for (const [x, z] of pts) m3.observe(x, z);
+  ok(m3.confirmed && m3.world === 'idf' && m3.info().confirmed === true, 'dernier monde utilisé confirmé dès 3 positions');
 }
 
 // --- tuiles vectorielles

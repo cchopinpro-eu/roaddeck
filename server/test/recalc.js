@@ -160,5 +160,66 @@ for (let i = 0; i < Math.min(cases.length, 80); i++) {
 }
 ok(fp === 0, `aucun faux recalcul en suivant l'itinéraire (${drives} trajets, ${Math.round(km)} km, décalage 0 à 7 m, cap bruité de ±4°) : ${fp}`);
 
+// Jeu interrompu (pause, alt-tab, chargement) pendant un guidage : trajet réel du 08/12/2026 sur idf (Sprinter, course
+// VTC). Le jeu n'envoie plus rien pendant 10 s ; au bout de 3 s le serveur passe en Démo et la position devient celle
+// du camion de démo, qui suivait l'itinéraire en cours depuis son début (index.js, demoGuidance) : le guidage était
+// recalculé depuis la position de démo (écart de 1886 m, journal du serveur), puis de nouveau au retour du jeu.
+{
+  const DEST = { x: 2532.1, z: -1705.1, name: 'Client : Bérénice', source: 'vtc' };
+  const FROM = { x: 2769.3, z: -1884.2, hd: 0.02 };
+  // positions reçues du jeu (une par seconde) : x, z, y, cap, km/h ; la dernière est celle où le jeu s'est tu
+  const REAL = [[2398.1, 229.2, 0.3, 0.246, 39], [2387.9, 227.5, 0.3, 0.2122, 38], [2378.3, 224.5, 0.3, 0.1992, 37], [2368.3, 221.6, 0.3, 0.2128, 36],
+    [2358.4, 221, 0.3, 0.2613, 36], [2348.9, 224.2, 0.3, 0.3291, 36], [2341.7, 231.4, 0.3, 0.4058, 36], [2338.6, 240.5, 0.3, 0.4735, 37],
+    [2339.9, 251, 0.3, 0.5524, 37], [2346.8, 259.6, 0.3, 0.6455, 38], [2355.7, 263, 0.3, 0.7173, 38], [2366.6, 262.6, 0.3, 0.7779, 39],
+    [2377.1, 258.8, 0.3, 0.8211, 40], [2387, 253.1, 0.3, 0.8337, 41], [2397, 248.3, 0.3, 0.8109, 42], [2408.4, 244.8, 0.3, 0.7921, 43],
+    [2419.7, 241.9, 0.3, 0.7887, 44], [2431.8, 239.1, 0.3, 0.7841, 45], [2444.2, 236.7, 0.3, 0.7779, 45], [2456.7, 234.6, 0.3, 0.7771, 44],
+    [2467.9, 232.6, 0.3, 0.7773, 44], [2479.7, 230.6, 0.3, 0.7774, 43], [2492.3, 228.4, 0.3, 0.7771, 43], [2504.5, 226.3, 0.3, 0.7768, 44],
+    [2515.7, 224.4, 0.3, 0.7762, 46], [2529.5, 222.1, 0.3, 0.7761, 48], [2543.1, 219.8, 0.3, 0.777, 48], [2555.2, 217.8, 0.3, 0.7775, 48],
+    [2568.4, 215.5, 0.3, 0.7768, 47], [2581.2, 213.3, 0.3, 0.7761, 46], [2591.5, 211.6, 0.3, 0.7756, 46]];
+  const { DemoSim } = require('../demo');
+  // fixe : boucle principale du serveur (50 ms) ; away = jeu interrompu (mode Démo après des données du jeu)
+  const run = (fixed) => {
+    const g = new Guidance(R, () => {});
+    g.quickOff = true;
+    const r0 = g.start(DEST, FROM);
+    if (!r0.ok) return null;
+    let t = 1e6;
+    const tick = (pos, away) => { g.update(pos, t, fixed ? { gameAway: away } : {}); t += 50; };
+    // approche : l'itinéraire jusqu'à la première position enregistrée
+    const [x0, z0] = REAL[0];
+    let sFirst = 0, best = Infinity;
+    for (let s = 0; s < r0.length; s += 2) { const [x, z] = pointAt(r0.pts, r0.cum, s); const d = Math.hypot(x - x0, z - z0); if (d < best) { best = d; sFirst = s; } }
+    for (let s = 0; s < sFirst; s += 1) { const dv = dirAt(r0, s); const [x, z] = pointAt(r0.pts, r0.cum, s); tick({ x, z, hd: hdOf(dv[0], dv[1]) }, false); }
+    // positions réelles, interpolées toutes les 50 ms
+    for (let i = 0; i + 1 < REAL.length; i++) {
+      const a = REAL[i], b = REAL[i + 1];
+      for (let k = 0; k < 20; k++) { const f = k / 20; tick({ x: a[0] + (b[0] - a[0]) * f, z: a[1] + (b[1] - a[1]) * f, y: a[2], hd: a[3] + (b[3] - a[3]) * f }, false); }
+    }
+    const last = REAL[REAL.length - 1], here = { x: last[0], z: last[1], y: last[2], hd: last[3] };
+    const before = { recalcs: g.recalcs, s: g.s, ver: g.ver };
+    // le jeu se tait : dernier paquet gardé 3 s (encore « en direct »), puis camion de démo pendant 7 s
+    for (let k = 0; k < 60; k++) tick(here, false);
+    const demo = new DemoSim();
+    demo.followPath(g.route.pts, g.route);
+    for (let k = 0; k < 140; k++) { const p = demo.step(0.05); tick({ x: p.x, z: p.z, y: p.y, hd: p.hd }, true); }
+    const during = { recalcs: g.recalcs, s: g.s, ver: g.ver };
+    // retour du jeu : le camion est toujours là où il s'était arrêté, puis repart sur l'itinéraire
+    for (let k = 0; k < 100; k++) tick(here, false);
+    const sBack = g.s;
+    for (let k = 0; k < 200; k++) { const dv = dirAt(g.route, g.s + 3); const [x, z] = pointAt(g.route.pts, g.route.cum, g.s + 0.6); tick({ x, z, y: 0.3, hd: hdOf(dv[0], dv[1]) }, false); }
+    return { before, during, after: { recalcs: g.recalcs, s: g.s, ver: g.ver }, sBack, gap: best };
+  };
+  const avant = run(false), apres = run(true);
+  if (!avant || !apres) ok(false, 'jeu interrompu : itinéraire du trajet réel introuvable sur la carte idf');
+  else {
+    console.log(`jeu interrompu 10 s à ${Math.round(apres.before.s)} m de l'itinéraire réel (approche à ${apres.gap.toFixed(1)} m des positions enregistrées)`);
+    ok(avant.before.recalcs === 0 && apres.before.recalcs === 0, `trajet réel suivi sans recalcul avant l'interruption (${avant.before.recalcs}, ${apres.before.recalcs})`);
+    ok(avant.after.recalcs >= 2, `avant la correction : le camion de démo fait recalculer l'itinéraire, puis le retour du jeu aussi (${avant.after.recalcs} recalculs)`);
+    ok(apres.during.recalcs === 0 && apres.during.ver === apres.before.ver && Math.abs(apres.during.s - apres.before.s) < 1,
+      `jeu interrompu : guidage figé, ni recalcul ni avance (s ${Math.round(apres.before.s)} -> ${Math.round(apres.during.s)} m)`);
+    ok(apres.after.recalcs === 0 && apres.after.s > apres.sBack + 50, `retour du jeu : guidage repris sans recalcul (${Math.round(apres.sBack)} -> ${Math.round(apres.after.s)} m)`);
+  }
+}
+
 console.log(fails ? `\n${fails} échec(s)` : '\nTests du recalcul : tous passés');
 process.exit(fails ? 1 : 0);

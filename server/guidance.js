@@ -68,6 +68,16 @@ class Guidance {
     return r;
   }
 
+  // Nouvel itinéraire vers la même destination, calculé ailleurs (embouteillage, vtc.js) : annoncé comme un recalcul
+  reroute(r, now = Date.now()) {
+    if (!this.active || !r || !r.ok) return false;
+    this.recalcs++;
+    this.lastRecalc = now;
+    this._setRoute(r, 'recalc');
+    this.recalcAt = now;
+    return true;
+  }
+
   stop() {
     const was = this.active;
     this.reset();
@@ -124,10 +134,19 @@ class Guidance {
     return best;
   }
 
-  // À appeler à chaque tick avec la position du camion ; renvoie l'état compact pour l'appli
-  update(pos, now = Date.now()) {
+  // À appeler à chaque tick avec la position du camion ; renvoie l'état compact pour l'appli.
+  // o.gameAway : le jeu n'envoie plus rien (pause, alt-tab, écran de chargement, jeu fermé) après avoir tourné ; la
+  // position est alors celle du camion de démo (index.js). Un guidage vers une vraie destination (course VTC, tournée,
+  // mission, destination choisie) reste figé là où le camion du jeu l'a laissé : sinon le camion de démo, qui repart du
+  // début de l'itinéraire, le faisait recalculer depuis sa propre position, puis de nouveau au retour du jeu. Seul un
+  // trajet de démo suit le camion de démo.
+  update(pos, now = Date.now(), o = {}) {
     if (!this.active || !this.route) return null;
     const r = this.route;
+    if (o.gameAway && this.dest && this.dest.source !== 'demo') {
+      this.offSince = 0; this.q = null; // détection de sortie reprise à zéro au retour du jeu
+      return this.snapshot();
+    }
     if (this.status === 'arrived') {
       if (now - this.arrivedAt > (this.dest.source === 'demo' ? 7000 : ARRIVED_CLEAR_MS)) { this.stop(); return null; }
       return this.snapshot();
@@ -148,6 +167,7 @@ class Guidance {
       const confirmed = q || (far && now - this.offSince > (quick ? OFF_QUICK_MS : OFF_ROUTE_MS));
       if (confirmed && now - this.lastRecalc > (quick ? RECALC_QUICK_MS : RECALC_MIN_MS)) {
         this.lastRecalc = now;
+        const off = this.off;
         // l'itinéraire précédent est favorisé : évite de basculer d'une variante à l'autre à chaque recalcul
         const prefer = r.edgeIds ? new Set(r.edgeIds) : null;
         const nr = this.router.ready ? this.router.route(pos, this.dest, { prefer }) : { ok: false };
@@ -155,7 +175,7 @@ class Guidance {
           this.recalcs++;
           this._setRoute(nr, 'recalc');
           this.recalcAt = now;
-          if (this.onRecalc) { try { this.onRecalc(now, q ? 'rapide' : 'ecart'); } catch {} }
+          if (this.onRecalc) { try { this.onRecalc(now, q ? 'rapide' : 'ecart', { off, x: pos.x, z: pos.z, length: nr.length }); } catch {} }
         }
       }
     } else {
