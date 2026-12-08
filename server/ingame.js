@@ -58,7 +58,7 @@
 // de mod dont le modèle affiche la texture en miroir, voir MIRROR_SCREENS). Une DLL plus ancienne les ignore.
 
 // Véhicules de mods dont l'écran GPS montre la texture en miroir (gauche-droite) : « marque|modèle » de la télémétrie
-const MIRROR_SCREENS = new Set(['Land Rover|Range Rover']);
+const MIRROR_SCREENS = new Set(['Land Rover|Range Rover', 'Mercedes Sprinter|2022-2024']);
 
 const fs = require('fs');
 const path = require('path');
