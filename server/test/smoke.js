@@ -39,6 +39,10 @@ const ok = (cond, msg) => { console.log(`${cond ? 'OK   ' : 'ECHEC'} ${msg}`); i
   let uj = null;
   try { uj = JSON.parse(upd.body); } catch {}
   ok(upd.status === 200 && uj && typeof uj.current === 'string' && typeof uj.enabled === 'boolean' && typeof uj.available === 'boolean', `GET /api/update -> ${upd.status} (version ${uj && uj.current}, vérification ${uj && uj.enabled ? 'active' : 'coupée'})`);
+  // serveur de test lancé depuis les sources : pas d'installation automatique, le bandeau garde le lien
+  ok(uj && uj.install && uj.install.managed === false, `/api/update : installation automatique désactivée depuis les sources (install.managed = ${uj && uj.install && uj.install.managed})`);
+  const ins = await post('/api/update/install', {});
+  ok(ins.status === 409 && ins.json && ins.json.ok === false, `POST /api/update/install depuis les sources -> ${ins.status} (refusé)`);
   // sons de portière (vrais enregistrements de server/sounds/vtc/) servis à l'appli
   for (const k of ['door-open', 'door']) {
     const w = await get(`/api/vtc/sound/${k}.wav`);

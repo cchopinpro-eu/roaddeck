@@ -20,6 +20,10 @@
 //   /sans-lancer              n'ouvre pas RoadDeck à la fin
 //   /jeu=<dossier>            dossier d'Euro Truck Simulator 2 (défaut : recherche automatique)
 //   /journal=<fichier>        journal (défaut : %TEMP%\RoadDeck-Setup.log)
+//   /lanceur-args=<arguments> arguments de RoadDeck.exe quand il est rouvert à la fin (mise à jour automatique : ceux du
+//                             lanceur qui a lancé l'installeur, avec --tray) ; en mode silencieux, RoadDeck est alors
+//                             rouvert même si l'installation échoue après l'avoir arrêté
+// Jamais par-dessus un dossier de développement (dépôt git ou sources du lanceur dans le dossier cible).
 // Options de test (ne touchent ni au vrai jeu, ni au registre, ni à l'installation réelle si on les combine) :
 //   /cible=<dossier>          dossier d'installation (défaut %LOCALAPPDATA%\Programs\RoadDeck)
 //   /documents=<dossier>      dossier « Documents\Euro Truck Simulator 2 » (mod RoadDeck_Screen.scs)
@@ -41,13 +45,13 @@ namespace RoadDeck.Setup
     {
         public bool Silent, NoScreen, NoShortcuts, NoLaunch;
         public bool? Firewall, Voice, LaunchWithGame;
-        public string Target, GameDir, DocumentsDir, ShortcutsDir, Package, Log, Capture, CaptureEnd;
+        public string Target, GameDir, DocumentsDir, ShortcutsDir, Package, Log, Capture, CaptureEnd, LauncherArgs;
         public string RegistryKey = @"HKCU:\Software\RoadDeck";
         public bool Help;
         public readonly List<string> Errors = new List<string>();
 
         static readonly HashSet<string> WithValue = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
-            "parefeu", "voix", "lancement-auto", "jeu", "journal", "cible", "documents", "raccourcis", "registre", "paquet", "capture", "capture-fin" };
+            "parefeu", "voix", "lancement-auto", "jeu", "journal", "cible", "documents", "raccourcis", "registre", "paquet", "capture", "capture-fin", "lanceur-args" };
 
         public static SetupOptions Parse(string[] args)
         {
@@ -62,6 +66,8 @@ namespace RoadDeck.Setup
                 int eq = a.IndexOf('=');
                 if (eq > 0) { name = a.Substring(0, eq); value = a.Substring(eq + 1).Trim('"'); }
                 name = name.ToLowerInvariant();
+                // arguments du lanceur : gardés tels quels (ils peuvent finir par un chemin entre guillemets)
+                if (name == "lanceur-args" && eq > 0) value = a.Substring(eq + 1);
                 if (value == null && WithValue.Contains(name)) value = i + 1 < args.Length ? args[++i] : "";
                 bool? YesNo()
                 {
@@ -89,6 +95,7 @@ namespace RoadDeck.Setup
                     case "paquet": o.Package = value; break;
                     case "capture": o.Capture = value; break;
                     case "capture-fin": o.CaptureEnd = value; break;
+                    case "lanceur-args": o.LauncherArgs = value ?? ""; break;
                     case "?": case "h": case "aide": case "help": o.Help = true; break;
                     default: o.Errors.Add("option inconnue : /" + name); break;
                 }
@@ -103,7 +110,8 @@ namespace RoadDeck.Setup
 
         public const string Usage =
             "RoadDeck-Setup.exe [/silencieux] [/parefeu=oui|non] [/voix=oui|non] [/lancement-auto=oui|non]\n" +
-            "    [/sans-ecran-gps] [/sans-raccourcis] [/sans-lancer] [/jeu=<dossier du jeu>] [/journal=<fichier>]\n\n" +
+            "    [/sans-ecran-gps] [/sans-raccourcis] [/sans-lancer] [/jeu=<dossier du jeu>] [/journal=<fichier>]\n" +
+            "    [/lanceur-args=<arguments de RoadDeck.exe à la réouverture>]\n\n" +
             "Tests : [/cible=<dossier>] [/documents=<dossier>] [/raccourcis=<dossier>] [/registre=<clé>|aucune]\n" +
             "    [/paquet=<zip>] [/capture=<png>] [/capture-fin=<png>]\n\n" +
             "Codes de sortie : 0 terminé, 1 erreur, 2 jeu introuvable, 3 jeu lancé.";
@@ -155,7 +163,8 @@ namespace RoadDeck.Setup
                 GameDir = o.GameDir,
             };
             var r = engine.Run(choices);
-            if (r.Code == 0 && !o.NoLaunch) engine.LaunchApp();
+            // mise à jour automatique (/lanceur-args) : RoadDeck est rouvert aussi après un échec, s'il avait été arrêté
+            if (!o.NoLaunch && (r.Code == 0 || (o.LauncherArgs != null && engine.StoppedRoadDeck))) engine.LaunchApp();
             if (r.Code != 0) Console.Error.WriteLine(r.Message);
             return r.Code;
         }

@@ -88,9 +88,15 @@ mission, le carburant, une **carte complète générée à partir de votre jeu**
 6. **Dans le jeu** : au premier lancement, acceptez le message sur les « fonctions avancées du SDK ». Pour l'écran
    GPS de la cabine, activez **RoadDeck Screen** dans le gestionnaire de mods du profil.
 
-**Mise à jour** : téléchargez le nouveau `RoadDeck-Setup.exe` (le bandeau de l'appli donne le lien) et
-double-cliquez dessus. RoadDeck s'arrête proprement s'il tourne, puis la nouvelle version remplace l'ancienne ; la
-carte générée, les réglages, la voix et vos choix (démarrage avec le jeu, pare-feu) sont gardés.
+**Mise à jour** : automatique depuis la version 1.4.0. Quand une nouvelle version sort, RoadDeck télécharge son
+installeur depuis la page *Releases* du dépôt, vérifie son empreinte SHA-256, puis l'installe tout seul **quand le jeu
+est fermé** (jamais pendant une partie) ; une bulle « RoadDeck mis à jour en x.y.z » s'affiche près de l'horloge. La
+carte générée, les réglages, la voix et vos choix (démarrage avec le jeu, pare-feu, écran GPS) sont gardés. Pour
+installer tout de suite : bouton **Installer maintenant** du bandeau de l'appli, ou *Installer la mise à jour x.y.z*
+dans le menu de l'icône RoadDeck. Pour ne plus installer automatiquement : réglage *Installer les mises à jour
+automatiquement* (appli ou menu de l'icône). Les versions 1.3.x et plus anciennes se mettent à jour à la main une
+dernière fois : téléchargez le nouveau `RoadDeck-Setup.exe` (le bandeau de l'appli donne le lien) et double-cliquez
+dessus.
 
 **Installation sans questions** : `RoadDeck-Setup.exe /silencieux /parefeu=oui /voix=oui` (codes de sortie : 0
 terminé, 1 erreur, 2 jeu introuvable, 3 jeu lancé ; autres options avec `RoadDeck-Setup.exe /?` et en tête de
@@ -200,10 +206,11 @@ lancez une fois `RoadDeck.exe`, qui s'enregistre lui-même. Journal : `%LOCALAPP
 **Comment savoir qu'une nouvelle version est sortie ?**
 RoadDeck regarde la page *Releases* du dépôt GitHub au démarrage puis au plus toutes les 6 heures (API publique de
 GitHub, rien d'autre n'est envoyé). Quand une version plus récente existe, un bandeau discret « Mise à jour x.y.z
-disponible » s'affiche en haut de l'appli, avec le lien de téléchargement de `RoadDeck-Setup.exe` ; la croix
-l'ignore pour cette version. Pour mettre à jour : double-cliquez sur le nouveau `RoadDeck-Setup.exe` (carte et
-réglages gardés). Pour ne plus vérifier : réglage *Vérifier les mises à jour* (bouton Destination de la carte, section
-RoadDeck).
+disponible » s'affiche en haut de l'appli. Une version installée avec `RoadDeck-Setup.exe` l'installe ensuite toute
+seule, jeu fermé (bouton *Installer maintenant* pour ne pas attendre) ; lancé depuis les sources, RoadDeck ne fait
+que donner le lien de téléchargement. Pour ne plus vérifier : réglage *Vérifier les mises à jour* (bouton Destination
+de la carte, section RoadDeck) ; pour vérifier sans installer automatiquement : *Installer les mises à jour
+automatiquement*.
 
 **Est-ce que RoadDeck modifie le jeu ?**
 Non. Il lit les archives du jeu et des mods sans les modifier ; il ajoute seulement deux plugins (DLL) et un mod

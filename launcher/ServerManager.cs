@@ -31,6 +31,8 @@ namespace RoadDeck.Launcher
         int quickCrashes;
 
         public ServerState State { get; private set; } = ServerState.Stopped;
+        // variables ajoutées par le lanceur (ROADDECK_UPDATES_DIR : dossier des mises à jour, server/autoinstall.js)
+        public readonly System.Collections.Generic.Dictionary<string, string> Env = new System.Collections.Generic.Dictionary<string, string>();
         public string Detail { get; private set; } = "";
         public event Action Changed;
 
@@ -106,6 +108,7 @@ namespace RoadDeck.Launcher
             psi.EnvironmentVariables["ROADDECK_HTTPS_PORT"] = opt.HttpsPort.ToString();
             psi.EnvironmentVariables["FORCE_COLOR"] = "0";
             psi.EnvironmentVariables["NO_COLOR"] = "1";
+            foreach (var kv in Env) psi.EnvironmentVariables[kv.Key] = kv.Value;
             foreach (var kv in opt.Env) psi.EnvironmentVariables[kv.Key] = kv.Value;
             try
             {

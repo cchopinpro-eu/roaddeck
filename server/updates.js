@@ -5,9 +5,13 @@
 //   6 h (la limite de l'API sans jeton est de 60 requêtes par heure et par adresse IP) ;
 // - résultat mis en cache dans data/update-check.json : un redémarrage de RoadDeck ne relance pas la requête ;
 // - erreurs réseau silencieuses : on garde le dernier résultat connu et on réessaie à l'échéance suivante ;
-// - rien n'est téléchargé ni exécuté : l'appli affiche un bandeau avec le lien vers la release (web/update-banner.js) ;
-//   si la release contient l'installeur RoadDeck-Setup-x.y.z.exe (ou RoadDeck-Setup.exe), le bandeau propose son lien
-//   direct (champ « download ») : un double-clic met RoadDeck à jour en gardant les réglages (installer/).
+// - le serveur ne télécharge ni n'exécute rien : l'appli affiche un bandeau avec le lien vers la release
+//   (web/update-banner.js) ; si la release contient l'installeur RoadDeck-Setup-x.y.z.exe (ou RoadDeck-Setup.exe), le
+//   bandeau propose son lien direct (champ « download ») : un double-clic met RoadDeck à jour en gardant les réglages ;
+// - installation automatique (version installée avec RoadDeck-Setup.exe) : c'est le lanceur RoadDeck.exe qui télécharge
+//   RoadDeck-Setup-x.y.z.exe, vérifie son SHA-256 et le lance (launcher/AutoUpdater.cs) ; il lit pour cela le champ
+//   « setup » de l'état (installeur de la version + son .sha256, adresses vérifiées par isAllowedDownloadUrl, la même
+//   règle que launcher/UpdateRules.cs). Le dialogue serveur <-> lanceur est dans server/autoinstall.js.
 //
 // Version locale : "version" de server/package.json (= étiquette vX.Y.Z des releases, voir docs/publication.md).
 // Version publiée, dans l'ordre :
@@ -17,6 +21,8 @@
 //      commit local est connu (VERSION.txt du paquet, ou .git d'un dépôt cloné).
 // Désactivation : réglage « Vérifier les mises à jour » de l'appli (data/settings.json : updateCheck = false), ou
 // variable ROADDECK_UPDATE_CHECK=0 (ROADDECK_OFFLINE=1, posé par les tests, la coupe aussi).
+// Tests de bout en bout : ROADDECK_UPDATE_TEST_RELEASE=<fichier.json> remplace la réponse de l'API GitHub
+// (/releases/latest) par le contenu de ce fichier ; aucune requête n'est alors envoyée à GitHub.
 const https = require('https');
 const fs = require('fs');
 const path = require('path');
@@ -34,6 +40,34 @@ function setupAsset(assets, version) {
   const pick = (name) => list.find((a) => a.name.toLowerCase() === name.toLowerCase());
   const a = (version && pick(`RoadDeck-Setup-${version}.exe`)) || pick('RoadDeck-Setup.exe') || list[0];
   return a ? a.browser_download_url : null;
+}
+
+// Adresse de téléchargement d'un fichier de release acceptée pour l'installation automatique : uniquement
+// https://github.com/<dépôt>/releases/download/<étiquette>/<fichier> (sans port, identifiant ni « .. »). GitHub redirige
+// ensuite vers son stockage : c'est le lanceur qui vérifie chaque redirection (launcher/UpdateRules.cs).
+function isAllowedDownloadUrl(u, repo = REPO) {
+  if (typeof u !== 'string' || u.length > 2048) return false;
+  let x;
+  try { x = new URL(u); } catch { return false; }
+  if (x.protocol !== 'https:' || x.hostname !== 'github.com' || x.port || x.username || x.password) return false;
+  if (/\.\.|%2e|%2f|%5c|\\/i.test(u.slice(u.indexOf('github.com')))) return false;
+  const parts = x.pathname.split('/');
+  const [owner, name] = String(repo).toLowerCase().split('/');
+  return parts.length === 7 && parts[0] === '' && parts[1].toLowerCase() === owner && parts[2].toLowerCase() === name
+    && parts[3] === 'releases' && parts[4] === 'download' && parts[5].length > 0 && parts[6].length > 0;
+}
+
+// Installeur pour la mise à jour automatique : exactement RoadDeck-Setup-<version>.exe et son RoadDeck-Setup-<version>.exe.sha256,
+// tous deux à une adresse acceptée -> { name, url, sha256Url, size } ; null sinon (la copie au nom fixe n'est pas prise :
+// son contenu change d'une release à l'autre)
+function setupInstaller(assets, version, repo = REPO) {
+  if (!version) return null;
+  const list = Array.isArray(assets) ? assets : [];
+  const want = `RoadDeck-Setup-${version}.exe`.toLowerCase();
+  const find = (n) => list.find((a) => a && typeof a.name === 'string' && a.name.toLowerCase() === n && isAllowedDownloadUrl(a.browser_download_url, repo));
+  const exe = find(want), sha = find(want + '.sha256');
+  if (!exe || !sha) return null;
+  return { name: exe.name, url: exe.browser_download_url, sha256Url: sha.browser_download_url, size: Number.isFinite(exe.size) ? exe.size : null };
 }
 
 // « v1.2.3 », « 1.2.3-beta.1 », « 1.2 » -> { nums: [1, 2, 3], pre: ['beta', 1] } ; null si illisible
@@ -119,6 +153,14 @@ function githubGet(apiPath, timeoutMs = 8000) {
   });
 }
 
+// fausse API GitHub (tests) : la release lue dans un fichier, 404 pour le reste
+function fileFetch(file) {
+  return async (apiPath) => {
+    if (!/\/releases\/latest$/.test(apiPath)) return { status: 404, json: { message: 'Not Found' } };
+    return { status: 200, json: JSON.parse(fs.readFileSync(file, 'utf8').replace(/^﻿/, '')) };
+  };
+}
+
 class UpdateChecker {
   // opts : { current, repo?, cacheFile?, enabled?(), fetch?(apiPath) -> Promise<{status, json}>, now?(), interval?,
   //          commit?, log?(texte) }
@@ -127,7 +169,7 @@ class UpdateChecker {
     this.repo = opts.repo || REPO;
     this.cacheFile = opts.cacheFile || null;
     this.enabled = opts.enabled || (() => true);
-    this.fetch = opts.fetch || githubGet;
+    this.fetch = opts.fetch || (process.env.ROADDECK_UPDATE_TEST_RELEASE ? fileFetch(process.env.ROADDECK_UPDATE_TEST_RELEASE) : githubGet);
     this.now = opts.now || Date.now;
     this.interval = opts.interval || INTERVAL_MS;
     this.commit = opts.commit || null;
@@ -185,6 +227,7 @@ class UpdateChecker {
       name: l.name || null,
       url: l.url || null,
       download: l.download || null,
+      setup: on && this.available() && l.setup ? l.setup : null,
       publishedAt: l.publishedAt || null,
       source: l.source || null,
       ahead: l.source === 'commit' ? l.ahead : undefined,
@@ -226,7 +269,7 @@ class UpdateChecker {
     if (rel.status === 200 && rel.json && typeof rel.json.tag_name === 'string') {
       const tag = rel.json.tag_name;
       const version = tag.replace(/^v/i, '');
-      return { source: 'release', version, tag, url: rel.json.html_url || `https://github.com/${repo}/releases/tag/${encodeURIComponent(tag)}`, download: setupAsset(rel.json.assets, version), name: rel.json.name || null, publishedAt: rel.json.published_at || null };
+      return { source: 'release', version, tag, url: rel.json.html_url || `https://github.com/${repo}/releases/tag/${encodeURIComponent(tag)}`, download: setupAsset(rel.json.assets, version), setup: setupInstaller(rel.json.assets, version, repo), name: rel.json.name || null, publishedAt: rel.json.published_at || null };
     }
     if (rel.status !== 404) throw new Error(`GitHub : réponse ${rel.status} (releases)`);
     // aucune release publiée : étiquettes de version
@@ -261,4 +304,4 @@ class UpdateChecker {
   }
 }
 
-module.exports = { UpdateChecker, parseVersion, compareVersions, latestTag, setupAsset, localCommit, githubGet, REPO, INTERVAL_MS };
+module.exports = { UpdateChecker, parseVersion, compareVersions, latestTag, setupAsset, setupInstaller, isAllowedDownloadUrl, localCommit, githubGet, REPO, INTERVAL_MS };

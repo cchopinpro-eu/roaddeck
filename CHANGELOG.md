@@ -3,6 +3,25 @@
 Les paquets de chaque version sont sur la page des
 [versions](https://github.com/cchopinpro-eu/roaddeck/releases) (empreinte SHA-256 publiée à côté).
 
+## 1.4.0
+
+### Nouveautés
+
+- **Mises à jour installées par RoadDeck lui-même** : quand une version sort, le lanceur `RoadDeck.exe` télécharge
+  son installeur depuis la release GitHub, vérifie son empreinte SHA-256 et l'installe tout seul **quand le jeu est
+  fermé** (jamais pendant une partie), en gardant carte, réglages et choix d'installation ; bulle discrète « RoadDeck
+  mis à jour en x.y.z » ensuite. Bouton **Installer maintenant** dans le bandeau de l'appli (désactivé tant que le jeu
+  tourne) et *Installer la mise à jour x.y.z* dans le menu de l'icône. Réglage *Installer les mises à jour
+  automatiquement* (activé par défaut). Un essai raté n'est pas refait plus d'une fois par jour. Installation depuis
+  les sources : rien d'automatique, le bandeau garde le lien.
+- `RoadDeck-Setup.exe` : option `/lanceur-args` (arguments de RoadDeck.exe à la réouverture) ; refuse d'installer
+  par-dessus un dossier de développement.
+
+### À savoir
+
+- Les versions 1.3.1 et plus anciennes ne savent pas s'installer elles-mêmes : la 1.4.0 s'installe une dernière fois
+  à la main (lien du bandeau, puis double-clic sur `RoadDeck-Setup.exe`).
+
 ## 1.2.0 (7 décembre 2026)
 
 ### Nouveautés

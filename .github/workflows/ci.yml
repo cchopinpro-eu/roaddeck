@@ -39,6 +39,9 @@ jobs:
         env:
           ROADDECK_OFFLINE: '1'
         run: npm run test:ci
+      - name: Tests des règles de mise à jour du lanceur (sans réseau)
+        working-directory: launcher/tests
+        run: dotnet run -c Release
 
   compilation:
     name: Compilation (plugins, mod, outil de carte)
