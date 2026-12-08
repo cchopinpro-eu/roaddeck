@@ -6,7 +6,7 @@
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "test": "node test/mapsources.js && node test/router.js && node test/maneuvers.js && node test/pcvoice.js && node test/map.js && node test/autoroute.js && node test/smoke.js",
+    "test": "node test/mapsources.js && node test/mapwatch.js && node test/router.js && node test/maneuvers.js && node test/pcvoice.js && node test/map.js && node test/autoroute.js && node test/smoke.js",
     "test:gps": "node test/router.js && node test/maneuvers.js && node test/pcvoice.js && node test/autoroute.js && node test/guidage-idf.js",
     "annonces": "node test/maneuvers.js --liste",
     "test:ci": "node test/ci.js"

@@ -47,6 +47,7 @@
   <div class="card">
     <div class="state" id="state">Chargement…</div>
     <div class="muted" id="detail"></div>
+    <div class="muted" id="trigger" hidden></div>
     <div class="bar" id="barbox" hidden><i id="bar"></i></div>
     <div class="row">
       <button class="primary" id="gen">Générer la carte</button>
@@ -72,6 +73,7 @@
   <div class="card">
     <h2>Mods de carte</h2>
     <p id="modsvia"></p>
+    <p class="muted" id="watch" hidden></p>
     <label class="mod"><input type="checkbox" id="manual"> Choisir moi-même les mods de carte (si la détection se trompe, ou si le jeu n’a pas encore été lancé avec ce profil)</label>
     <div id="cands" hidden></div>
     <div class="row" id="manualrow" hidden><button id="savemods">Enregistrer ce choix</button></div>
@@ -101,9 +103,15 @@ const STATES = {
 function draw(s) {
   st = s;
   const [label, cls] = STATES[s.state] || [s.state, ''];
-  $('state').textContent = label + (s.state === 'running' ? ` ${s.pct} %` : '');
+  $('state').textContent = (s.state === 'running' && s.autoRun ? 'Nouvelle carte détectée : génération en cours…' : s.state === 'done' && s.hot ? 'Carte à jour' : label) + (s.state === 'running' ? ` ${s.pct} %` : '');
   $('state').className = 'state ' + cls;
   $('detail').textContent = s.error || s.detail || (s.state === 'uptodate' ? 'Rien à faire : la carte correspond au jeu et aux mods actifs.' : '');
+  $('trigger').hidden = !s.trigger;
+  if (s.trigger) $('trigger').textContent = `Dernière détection dans le jeu : ${s.trigger.reason} (${new Date(Date.now() - ((s.now || Date.now()) - s.trigger.at)).toLocaleTimeString()})`;
+  $('watch').hidden = !s.watching;
+  $('watch').textContent = Array.isArray(s.config && s.config.mods)
+    ? 'Mods de carte choisis à la main : la liste des mods du jeu n’est pas suivie (décochez la case ci-dessous pour revenir à la détection automatique).'
+    : 'RoadDeck surveille le journal du jeu : quand vous chargez un profil avec d’autres mods de carte, la carte est régénérée puis rechargée toute seule, sans relancer ni le jeu ni RoadDeck.';
   $('barbox').hidden = s.state !== 'running';
   $('bar').style.width = (s.pct || 0) + '%';
   $('gen').disabled = s.state === 'running' || s.state === 'checking';

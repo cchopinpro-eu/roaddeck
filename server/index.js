@@ -271,8 +271,33 @@ const GRAPH_SRC = process.env.ROADDECK_GRAPH === 'idfmap' || !mapdata.available 
 
 // Génération automatique de la carte (premier lancement, jeu ou mods de carte modifiés) : voir mapgen.js.
 const MAPGEN_AUTO = process.env.ROADDECK_MAPGEN != null ? process.env.ROADDECK_MAPGEN === '1' : HTTP_PORT === 8080;
-const mapgen = new MapGen({ auto: MAPGEN_AUTO, mapAvailable: mapdata.available });
+const mapgen = new MapGen({ auto: MAPGEN_AUTO, mapAvailable: mapdata.available, onReady: reloadMap });
 if (process.env.ROADDECK_MAPGEN !== '0') setTimeout(() => mapgen.runCheck(), 1500);
+// Pendant que le serveur tourne : game.log.txt surveillé (mapwatch.js). Nouveau profil chargé avec d'autres mods,
+// ou jeu lancé depuis un autre dossier -> vérification, génération si besoin, puis rechargement à chaud.
+if (process.env.ROADDECK_MAPGEN !== '0' && MAPGEN_AUTO) {
+  try {
+    const { GameLogWatcher } = require('./mapwatch');
+    new GameLogWatcher({ file: path.join(mapsources.userDir(), 'game.log.txt'), config: mapsources.readConfig, onChange: (reason) => mapgen.sourcesChanged(reason), log: (t) => console.log(t) }).start();
+    mapgen.watching = true;
+  } catch (e) { console.error(`[CARTE] surveillance de game.log.txt impossible : ${e.message}`); }
+}
+// Carte régénérée (mapgen.js, onReady) : rechargée sans redémarrage si le serveur en avait déjà une au démarrage
+// (sinon tout reste sur le graphe d'idf-map.fr : relance, comme avant). Le guidage en cours reprend sur le nouveau
+// graphe (navRestore), l'appli et l'écran en jeu voient la nouvelle version de la carte.
+function reloadMap() {
+  if (!mapdata.available || GRAPH_SRC !== 'local') return false;
+  const keep = guidance.active && guidance.dest && navSaved ? { dest: { ...guidance.dest }, world: graphWorld, tries: 0 } : null;
+  if (!mapdata.reload()) return false;
+  allDepots = mapdata.depots();
+  vtcPlaces = { world: null, list: [] };
+  guidance.stop();
+  if (keep) navRestore = keep;
+  graphWorld = null;
+  loadRouter();
+  console.log(`[CARTE] nouvelle carte chargée : ${mapdata.worlds.map((w) => w.name).join(', ')} (monde actif ${mapdata.world})`);
+  return true;
+}
 
 // Installation de la Voix RoadDeck au premier besoin (Piper + voix siwis, tools/install-piper.ps1 -Minimal)
 const voiceInstall = { state: 'idle', error: '', log: [] };
@@ -369,7 +394,7 @@ const mission = { key: null, autoDone: false };
 const norm = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 // Dépôts de toute la carte générée (data/map/depots.json, champ world) en priorité.
 let depots = [];
-const allDepots = mapdata.depots();
+let allDepots = mapdata.depots(); // relus quand la carte est régénérée (reloadMap)
 if (allDepots.length) console.log(`[GPS] ${allDepots.length} dépôts de sociétés connus (carte générée)`);
 try {
   depots = require('./placenames').fixDepots(JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'idf-depots.json'), 'utf8')).depots || []);

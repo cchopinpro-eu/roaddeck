@@ -13,7 +13,7 @@ const http = require('http');
 
 const DIR = path.join(__dirname, '..');
 const env = { ...process.env, ROADDECK_OFFLINE: '1' };
-const TESTS = ['mapsources', 'router', 'maneuvers', 'pcvoice', 'map', 'autoroute', 'guidage-idf', 'ingame', 'ingame-scenes', 'vtc', 'vtcsounds', 'modules', 'discord', 'friends', 'recalc', 'gpspro', 'radars', 'carnet', 'livreur', 'autoecole', 'leaderboard', 'placenames'];
+const TESTS = ['mapsources', 'mapwatch', 'router', 'maneuvers', 'pcvoice', 'map', 'autoroute', 'guidage-idf', 'ingame', 'ingame-scenes', 'vtc', 'vtcsounds', 'modules', 'discord', 'friends', 'recalc', 'gpspro', 'radars', 'carnet', 'livreur', 'autoecole', 'leaderboard', 'placenames'];
 const failed = [];
 
 for (const t of TESTS) {
