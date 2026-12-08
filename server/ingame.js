@@ -54,11 +54,13 @@
 //   T <coul> <taille> <graisse> <aligne> <x> <y> <l> <h> <texte>   texte (graisse 4..9 ; aligne l, c ou r),
 //                                             centré verticalement dans la boîte ; le texte va jusqu'à la fin de ligne
 //   E                                         fin
-// Drapeaux facultatifs après le n° de l'en-tête : MX = image retournée gauche-droite par la DLL (écran de véhicule
-// de mod dont le modèle affiche la texture en miroir, voir MIRROR_SCREENS). Une DLL plus ancienne les ignore.
+// Drapeaux facultatifs après le n° de l'en-tête : MX = image retournée gauche-droite, MY = haut-bas, par la DLL
+// (écran de véhicule de mod dont le modèle affiche la texture retournée, voir MIRROR_SCREENS). Une DLL plus
+// ancienne les ignore.
 
-// Véhicules de mods dont l'écran GPS montre la texture en miroir (gauche-droite) : « marque|modèle » de la télémétrie
-const MIRROR_SCREENS = new Set(['Land Rover|Range Rover']);
+// Véhicules de mods dont l'écran GPS montre la texture retournée : « marque|modèle » de la télémétrie -> drapeaux
+// (relevé en jeu 08/12 : lettres à l'envers mais dans l'ordre = retournement haut-bas)
+const MIRROR_SCREENS = new Map([['Land Rover|Range Rover', 'MY'], ['Mercedes Sprinter|2022-2024', 'MY']]);
 
 const fs = require('fs');
 const path = require('path');
@@ -467,7 +469,7 @@ class InGame {
   // L'écran du véhicule affiche-t-il la texture en miroir ? (marque|modèle de la télémétrie, voir MIRROR_SCREENS)
   mirrored() {
     const t = (this.state() || {}).truck || {};
-    return MIRROR_SCREENS.has(`${String(t.brand || '').trim()}|${String(t.name || '').trim()}`);
+    return MIRROR_SCREENS.get(`${String(t.brand || '').trim()}|${String(t.name || '').trim()}`) || '';
   }
 
   handle(pathname, u, req, res) {
@@ -481,7 +483,8 @@ class InGame {
       const t0 = process.hrtime.bigint();
       let body;
       try { body = dimScene(this.scene(w, h), this.brightness()); } catch (e) { body = this.errorScene(w, h, e); }
-      if (this.mirrored()) body = body.replace(/^(RDS1 [^\n]*)/, '$1 MX');
+      const flags = this.mirrored();
+      if (flags) body = body.replace(/^(RDS1 [^\n]*)/, `$1 ${flags}`);
       this.requests++;
       this.lastAt = Date.now();
       this.lastMs = Number(process.hrtime.bigint() - t0) / 1e6;
