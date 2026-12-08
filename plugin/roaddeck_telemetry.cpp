@@ -6,6 +6,8 @@
 //  - a chaque fin de frame, `g_work` est copie dans `g_shared` sous mutex
 //  - un thread d'envoi lit `g_shared` toutes les 50 ms, serialise et envoie
 //    sur une socket UDP non bloquante. Toute erreur d'envoi est ignoree.
+//  - au chargement, un thread a part lance RoadDeck s'il ne tourne pas deja (autolaunch.h) :
+//    rien n'attend sur le thread du jeu, toute erreur est avalee et journalisee.
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -32,6 +34,8 @@
 #include "common/scssdk_telemetry_truck_common_channels.h"
 #include "common/scssdk_telemetry_trailer_common_channels.h"
 #include "common/scssdk_telemetry_job_common_channels.h"
+
+#include "autolaunch.h"
 
 #pragma comment(lib, "ws2_32.lib")
 
@@ -127,6 +131,40 @@ void log_msg(const char *msg)
 {
     if (g_log) {
         g_log(SCS_LOG_TYPE_message, msg);
+    }
+}
+
+// Lancement automatique de RoadDeck (autolaunch.h). Le resultat est ecrit par le thread de lancement puis recopie
+// dans le journal du jeu par le thread du jeu (fin de frame) : le log du SDK n'est appele que depuis ce thread.
+char g_launchMsg[512];
+std::atomic<bool> g_launchMsgReady{false};
+
+void autolaunch_work()
+{
+    try {
+        rdlaunch::run(g_launchMsg, sizeof(g_launchMsg));
+        g_launchMsgReady.store(true);
+    } catch (...) {
+    }
+}
+
+DWORD WINAPI autolaunch_thread(LPVOID module)
+{
+    autolaunch_work();
+    // libere la reference prise par start_autolaunch (la DLL peut alors etre dechargee)
+    FreeLibraryAndExitThread(static_cast<HMODULE>(module), 0);
+}
+
+void start_autolaunch()
+{
+    try {
+        // reference sur la DLL tant que le thread tourne : "sdk unload" pendant le lancement ne la retire pas
+        HMODULE self = nullptr;
+        if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(&autolaunch_thread), &self)) return;
+        HANDLE t = CreateThread(nullptr, 0, autolaunch_thread, self, 0, nullptr);
+        if (t) CloseHandle(t);
+        else FreeLibrary(self);
+    } catch (...) {
     }
 }
 
@@ -434,6 +472,7 @@ unsigned long long attr_u64(const scs_named_value_t *attrs, const char *name)
 SCSAPI_VOID ev_frame_end(const scs_event_t, const void *const, const scs_context_t)
 {
     publish_frame();
+    if (g_launchMsgReady.load(std::memory_order_relaxed) && g_launchMsgReady.exchange(false)) log_msg(g_launchMsg);
 }
 
 SCSAPI_VOID ev_pause(const scs_event_t event, const void *const, const scs_context_t)
@@ -618,6 +657,7 @@ SCSAPI_RESULT scs_telemetry_init(const scs_u32_t version, const scs_telemetry_in
         g_sender = std::thread(sender_loop);
 
         log_msg("[RoadDeck] plugin initialise, envoi UDP vers 127.0.0.1:30001");
+        start_autolaunch();
         return SCS_RESULT_ok;
     } catch (...) {
         stop_sender();

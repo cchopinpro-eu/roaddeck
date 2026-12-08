@@ -9,19 +9,22 @@
 #      en jeu, roaddeck_screen.dll (+ roaddeck_screen.ini s'il n'existe pas) ;
 #   3. copie le mod RoadDeck_Screen.scs dans Documents\Euro Truck Simulator 2\mod (à activer dans le jeu) ;
 #   4. crée les raccourcis « RoadDeck » (Bureau et menu Démarrer) vers RoadDeck.exe (lanceur, zone de notification) ;
+#      démarrage avec le jeu : le plugin de télémétrie lance RoadDeck quand le jeu le charge, s'il ne tourne pas déjà
+#      (commande enregistrée dans HKCU\Software\RoadDeck : LaunchCommand, LaunchWithGame, Port ; plugin/autolaunch.h) ;
 #   5. en option : règles du pare-feu (TCP 8080, 8443 et 80, UDP 5353 pour roaddeck.local ; réseau privé ;
 #      droits administrateur demandés) et
 #      téléchargement de la voix (Piper + voix Siwis, ≈ 90 Mo).
 # Tout est noté dans install.json (dossier de RoadDeck) pour la désinstallation.
 #
 # Options : -Game <dossier du jeu> -Documents <dossier utilisateur du jeu> -Destination <dossier de RoadDeck>
-#           -SansEcranGPS -SansRaccourcis -PareFeu oui|non -Voix oui|non -Silencieux -Desinstaller [-Tout]
+#           -SansEcranGPS -SansRaccourcis -SansLancementAuto -PareFeu oui|non -Voix oui|non -Silencieux -Desinstaller [-Tout]
 param(
     [string]$Game = "",
     [string]$Documents = "",
     [string]$Destination = "",
     [switch]$SansEcranGPS,
     [switch]$SansRaccourcis,
+    [switch]$SansLancementAuto,
     [ValidateSet("", "oui", "non")][string]$PareFeu = "",
     [ValidateSet("", "oui", "non")][string]$Voix = "",
     [switch]$Silencieux,
@@ -140,6 +143,8 @@ if ($Desinstaller) {
     if ($m -and $m.firewall) { if (Firewall $false) { Say "  règles du pare-feu retirées" } else { Say "  règles du pare-feu « RoadDeck 8080/8443 » à retirer à la main (droits refusés)" Yellow } }
     # lancement avec Windows (case du lanceur RoadDeck.exe)
     Remove-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name "RoadDeck" -ErrorAction SilentlyContinue
+    # démarrage avec le jeu (lu par le plugin de télémétrie)
+    Remove-Item -Path "HKCU:\Software\RoadDeck" -Recurse -ErrorAction SilentlyContinue
     Stop-RoadDeck
     # arrêt du serveur s'il tourne depuis ce dossier
     Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($Destination, [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
@@ -217,6 +222,20 @@ if (-not $SansRaccourcis) {
     }
     Say "Raccourcis « RoadDeck » créés (Bureau, menu Démarrer)" Green
 }
+
+# 3b. démarrage avec le jeu : le plugin de télémétrie lit HKCU\Software\RoadDeck au chargement du jeu (plugin/autolaunch.h).
+# Le choix de l'utilisateur (case « Démarrer avec le jeu » du lanceur, LaunchWithGame) est gardé d'une version à l'autre.
+try {
+    $rk = "HKCU:\Software\RoadDeck"
+    if (-not (Test-Path $rk)) { New-Item -Path $rk | Out-Null }
+    $launch = if ($target -like "*.exe") { "`"$target`" --tray" } else { "wscript.exe `"$(Join-Path $Destination "RoadDeck-sans-fenetre.vbs")`"" }
+    Set-ItemProperty -Path $rk -Name LaunchCommand -Value $launch -Type String
+    Set-ItemProperty -Path $rk -Name Port -Value 8080 -Type DWord
+    if ($SansLancementAuto) { Set-ItemProperty -Path $rk -Name LaunchWithGame -Value 0 -Type DWord }
+    elseif ($null -eq (Get-ItemProperty -Path $rk -Name LaunchWithGame -ErrorAction SilentlyContinue)) { Set-ItemProperty -Path $rk -Name LaunchWithGame -Value 1 -Type DWord }
+    $autoOn = (Get-ItemProperty -Path $rk -Name LaunchWithGame).LaunchWithGame -ne 0
+    Say ("Démarrage avec le jeu : " + $(if ($autoOn) { "activé (case « Démarrer avec le jeu » de la fenêtre RoadDeck pour le couper)" } else { "désactivé" })) Green
+} catch { Say "Démarrage avec le jeu non configuré ($_) : lancez RoadDeck une fois, il s'enregistre tout seul." Yellow }
 
 # 4. pare-feu
 $fw = $false

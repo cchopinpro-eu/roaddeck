@@ -178,6 +178,11 @@ gh release create "v$v" "dist-release\RoadDeck-$v-win64.zip" "dist-release\RoadD
 ```
 
 `notes-$v.md` : nouveautés, corrections, limites connues, et rappel « décompresser puis lancer Installer.bat ».
+
+Les RoadDeck installés détectent la nouvelle version tout seuls (`server/updates.js`, au plus toutes les 6 h) et
+affichent un bandeau avec le lien vers la release. Pour cela : release **publiée** (pas un brouillon), **pas en
+préversion** (`--prerelease` n'est pas proposé aux joueurs), étiquette `vX.Y.Z` égale à la `"version"` de
+`server/package.json`. Sans aucune release, les étiquettes `vX.Y.Z` servent de repli, puis les commits de `main`.
 Pour une préversion, ajoutez `--prerelease`. Pour retirer une version défectueuse :
 `gh release delete "v$v" --cleanup-tag` (puis publier une version corrigée, jamais réécrire une étiquette publiée).
 

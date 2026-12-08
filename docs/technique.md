@@ -220,9 +220,34 @@ Variables pour les tests : `ROADDECK_OVERLAY_URL`, `ROADDECK_OVERLAY_DEMO=1`, `R
 
 Captures : `docs/img/overlay.png` (à fournir).
 
+## Démarrage avec le jeu
+
+Le plugin de télémétrie lance RoadDeck quand le jeu le charge (`plugin/autolaunch.h`, appelé à la fin de `scs_telemetry_init`) :
+
+- **jamais sur le thread du jeu** : un thread à part (`CreateThread`, avec une référence sur la DLL relâchée par `FreeLibraryAndExitThread`, donc sans risque si le jeu décharge le plugin pendant ce temps) ; toutes les erreurs sont avalées. Le résultat est écrit dans `%LOCALAPPDATA%\RoadDeck\autolaunch.log` et recopié dans le journal du jeu à la fin de frame suivante (le log du SDK n'est appelé que depuis le thread du jeu) ;
+- **réglages** dans `HKCU\Software\RoadDeck` : `LaunchCommand` (ligne de commande, ex. `"<dossier>\RoadDeck.exe" --tray`), `LaunchWithGame` (`0` = désactivé, absent = activé), `Port` (8080). Ils sont écrits par `packaging/install.ps1` (option `-SansLancementAuto`), par le lanceur `RoadDeck.exe` à chaque démarrage de l'instance principale (suit un déplacement du dossier) et par sa case *Démarrer avec le jeu*, ou par `plugin\install.bat` depuis les sources (`start-hidden.vbs`, seulement si aucune commande n'est enregistrée). Aucun chemin n'est codé dans la DLL. Variables d'environnement du jeu, prioritaires : `ROADDECK_AUTOLAUNCH=0`, `ROADDECK_AUTOLAUNCH_CMD`, `ROADDECK_AUTOLAUNCH_PORT` ;
+- **jamais deux instances** : rien n'est lancé si le verrou du lanceur (`Local\RoadDeck.Launcher.<port>`, `launcher/Program.cs`) existe, même serveur arrêté par l'utilisateur, ni si `127.0.0.1:<port>` accepte une connexion (délai 400 ms, serveur lancé par `start.bat`...) ; un verrou propre au plugin (`Local\RoadDeck.AutoLaunch.<port>`, gardé jusqu'à la fin du jeu) limite à une tentative par session du jeu (`sdk reload`, deux jeux SCS ouverts) ; enfin `RoadDeck.exe` est lui-même à instance unique ;
+- **lancement** : `CreateProcessW` sans console (`CREATE_NO_WINDOW`), nouveau groupe de processus, hors du job du jeu quand c'est permis (`CREATE_BREAKAWAY_FROM_JOB`, sinon sans) ; RoadDeck continue de tourner après la fermeture du jeu.
+
+Pourquoi lancer le lanceur et pas Node directement : `RoadDeck.exe --tray` garde l'instance unique, la relance après une nouvelle carte (code 75), le journal et l'icône près de l'horloge pour l'arrêter.
+
+Test : `plugin\test\autolaunch_test.bat` (décision, lecture de la commande, puis séquence réelle avec un port occupé, un faux verrou de lanceur et une commande témoin ; le registre n'est pas touché). Le faux jeu `plugin/test/fake_game.cpp` coupe le lancement (`ROADDECK_AUTOLAUNCH=0`) sauf si la variable est déjà définie.
+
+## Mises à jour
+
+`server/updates.js` compare la version locale (`server/package.json`, la même que l'étiquette `vX.Y.Z` des releases) à la dernière version publiée sur GitHub (`cchopinpro-eu/roaddeck`, API publique sans jeton, lecture seule) :
+
+- au démarrage (5 s après), puis au plus une fois toutes les 6 h (chaque tentative, réussie ou non, compte) ; résultat en cache dans `data/update-check.json`, un redémarrage ne refait pas la requête ; erreurs réseau et limites de l'API silencieuses (dernier résultat gardé) ;
+- version publiée : dernière release (`/releases/latest`, ni brouillon ni préversion), sinon plus haute étiquette `vX.Y.Z` (`/tags`), sinon commits de `main` absents du commit local (`/compare/<commit>...main`, commit lu dans `VERSION.txt` du paquet ou dans `.git`) ; rien sinon ;
+- `GET /api/update` : état (`current`, `latest`, `available`, `url`, `source`, `checkedAt`...), aussi dans `/api/info` (`update`) ; `POST /api/update {enabled}` (réglage `updateCheck` de `data/settings.json`, tous les appareils), `{action:"check"}` (PC seulement, au plus une fois par minute) ;
+- `web/update-banner.js` : bandeau « Mise à jour x.y.z disponible » (lien vers la release, croix pour ignorer cette version sur l'appareil, `localStorage`), sous le bandeau de la carte s'il est affiché ; réglage *Vérifier les mises à jour* dans le panneau Destination de la carte ;
+- `ROADDECK_UPDATE_CHECK=0` coupe la vérification (`ROADDECK_OFFLINE=1`, posé par `test/ci.js`, aussi). Tests : `test/updates.js`.
+
+Il n'y a pas de mise à jour automatique : rien n'est téléchargé ni exécuté. La mise à jour reste « télécharger le zip de la release, puis `Installer.bat` », qui garde carte et réglages. Pas de notification sur l'écran GPS en jeu non plus (zone sûre réservée au guidage). Pour qu'une version soit détectée, il faut publier une release GitHub (voir [publication.md](publication.md)).
+
 ## Arborescence
 
-- `plugin/` : DLL C++ (SDK télémétrie officiel SCS 1.14 dans `plugin/sdk`), `build.bat`, `install.bat`, et `test/` (faux hôte qui charge la DLL comme le jeu).
+- `plugin/` : DLL C++ (SDK télémétrie officiel SCS 1.14 dans `plugin/sdk`), `autolaunch.h` (démarrage avec le jeu), `build.bat`, `install.bat`, et `test/` (faux hôte qui charge la DLL comme le jeu, `autolaunch_test.bat`).
 - `mod-hud/` (ancien mod « RoadDeck HUD ») **n'est pas publié** : il remplaçait les `data.sii` de 26 camions (fichiers dérivés du jeu et de mods tiers) et ne se construit plus en 1.62 ; il est remplacé par RoadDeck Screen.
 - `packaging/` et `tools/release.ps1` : paquet de release Windows (voir [publication.md](publication.md)).
 - `server/` : `index.js` (UDP vers WebSocket, HTTP + HTTPS, fichiers statiques, `/api/state`, `/api/info`, API GPS), `connect.js` (`/connect`, `/api/connect`, arrêt demandé par le lanceur, redirection du port 80), `mdns.js` (nom `roaddeck.local`), `discover.js` (lien `roaddeck.digi-nord.eu/go`), voir [connexion.md](connexion.md), `idfmap.js` (proxy et cache de la carte et du graphe routier), `router.js` (graphe, index spatial, A*, manœuvres), `guidance.js` (suivi, recalcul, arrivée), `tls.js` (certificat auto-signé, `cert/`), `tts.js` (Voix RoadDeck, Piper), `pcvoice.js` (voix sur le PC, en jeu), `demo.js` (simulateur) et `demo-route-idf.json`, `data/missions.json` (destinations de mission mémorisées), `data/idf-depots.json` et `tools/extract-depots.py` (dépôts extraits du mod), `data/cities-idf.json` et `tools/extract-cities.py` (villes extraites du mod), `mapdata.js`, `rdgraph.js`, `tools/build-map.js` et `tools/map-export/` (carte complète générée depuis le jeu, `data/map/`), `test/map.js`, `test/router.js`, `test/maneuvers.js`, `test/pcvoice.js` (séquence d'annonces de la voix PC sur une progression simulée), `test/autoroute.js` (fausses annonces sur autoroute, accroche sous les ponts ; carte générée), `test/guidage-idf.js` (guidage sur la carte idf : cas relevés en jeu, formulations, petit audit) et `test/smoke.js` (`npm test` lance les six, `npm run test:gps` seulement les itinéraires et les manœuvres, `npm run annonces` liste les annonces vocales simulées sur trois trajets réels ; `node test/smoke.js --sans-carte` hors ligne), `tools/diag-maneuvers.js` et `tools/diag-accroche.js` (diagnostics du GPS), `tools/audit-idf.js` (audit complet du guidage) et `roundshape.js` (forme d'un rond-point), `tools/make-icons.js`, `tools/install-piper.ps1`.

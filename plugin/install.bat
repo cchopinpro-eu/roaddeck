@@ -20,4 +20,12 @@ if not errorlevel 1 (
 if not exist "%DEST%" mkdir "%DEST%"
 copy /Y "%~dp0build\roaddeck_telemetry.dll" "%DEST%\" || exit /b 1
 echo DLL installee dans %DEST%
+rem Demarrage avec le jeu (plugin\autolaunch.h) : sans commande deja enregistree (installeur ou RoadDeck.exe),
+rem le plugin lancera start-hidden.vbs. Pour le couper : reg add HKCU\Software\RoadDeck /v LaunchWithGame /t REG_DWORD /d 0 /f
+for %%i in ("%~dp0..") do set "ROOT=%%~fi"
+reg query HKCU\Software\RoadDeck /v LaunchCommand >nul 2>nul
+if errorlevel 1 (
+  reg add HKCU\Software\RoadDeck /v LaunchCommand /t REG_SZ /d "wscript.exe \"%ROOT%\start-hidden.vbs\"" /f >nul
+  echo Demarrage avec le jeu : start-hidden.vbs enregistre dans HKCU\Software\RoadDeck
+)
 endlocal
