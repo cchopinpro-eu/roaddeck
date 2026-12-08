@@ -94,9 +94,10 @@ const vtc = new Vtc({
 });
 const truck = { x: START.x, z: START.z, hd: 0, v: 0 };
 let hazard = false, hazardKnown = true, limit = 50, wearC = 0.02;
+let reversing = false;
 let gameFixed = true, gameMin = 2 * 1440 + 8 * 60, fuel = 50;
 const L100 = 9.5;
-const st = () => ({ mode: 'live', paused: false, pos: { x: truck.x, y: 0, z: truck.z, hd: truck.hd }, speedKmh: truck.v * 3.6, limitKmh: limit, hazard, hazardKnown, gameTime: gameFixed ? 2 * 1440 + 8 * 60 : gameMin, timeScale: 19, wear: { cabin: wearC, chassis: 0.01 }, fuelL: fuel, fuelLkm: L100 / 100 });
+const st = () => ({ mode: 'live', paused: false, pos: { x: truck.x, y: 0, z: truck.z, hd: truck.hd }, speedKmh: truck.v * 3.6, limitKmh: limit, hazard, hazardKnown, gameTime: gameFixed ? 2 * 1440 + 8 * 60 : gameMin, timeScale: 19, wear: { cabin: wearC, chassis: 0.01 }, fuelL: fuel, fuelLkm: L100 / 100, reversing });
 let curVtc = null;
 const step = (dtMs) => { t += dtMs; gameMin += (dtMs / 1000) * 19 / 60; guidance.update(st().pos, t); (curVtc || vtc).tick(st(), t); };
 const sceneAt = (name) => {
@@ -389,10 +390,6 @@ truck.x = START.x; truck.z = START.z; truck.v = 0;
   holdStop();
   ok(vtc3.last && vtc3.last.kind === 'return' && vtc3.last.total >= 8, `objet rendu : ${vtc3.last && euros(vtc3.last.total)} (forfait + pourboire)`);
   scene3('objet_fin');
-  // embouteillage : < 8 km/h pendant 45 s loin de l'arrêt
-  let jammed = false;
-  const jm = runRide({ kind: 'normal', profile: 'classique', incident: 'none' }, { scene: 'bouchon', onStep: (s) => { if (!jammed && vtc3.phase === 'ride' && s > 500) { jammed = true; for (let k = 0; k < 520; k++) { truck.v = 1; step(100); } } } });
-  ok(jm.last && jm.last.incidents.includes('jam') && said2.some((x) => /Embouteillage signalé/.test(x.s)), 'embouteillage signalé (vitesse réelle), itinéraire recalculé');
 }
 // réservation (heure du jeu) : mise de côté, départ, en avance, ponctualité
 {
@@ -429,6 +426,148 @@ truck.x = START.x; truck.z = START.z; truck.v = 0;
   const sc = checkScene(vtcscreen.phoneScene({ ...v, phase: 'idle', offer: null, ride: null }, 512, 1008, {}), 512, 1008);
   ok(sc.bad === 0 && sc.texts.some((x) => /OBJECTIFS/i.test(x)), 'scène téléphone (attente, objectifs) valide');
   if (OUT) { fs.writeFileSync(path.join(OUT, 'vtc_view_v2.json'), JSON.stringify(v)); fs.writeFileSync(path.join(OUT, 'vtc_heat.json'), JSON.stringify(h)); }
+}
+// ------------------------------------------------------------------ embouteillage (_jam, _jamDetour)
+// Plus de « Recalcul de l'itinéraire » à l'arrêt (feu), en marche arrière, en pleine manœuvre, ni quand aucun autre
+// itinéraire ne fait gagner de temps ; déviation seulement si elle est plus rapide, bouchon compris.
+{
+  const { pointAt } = require('../router');
+  const hdAt = (rt, s) => { const [x, z] = pointAt(rt.pts, rt.cum, s), [x2, z2] = pointAt(rt.pts, rt.cum, s + 3); let h = Math.atan2(-(x2 - x), -(z2 - z)) / (2 * Math.PI); if (h < 0) h += 1; return h; };
+  const place = (rt, s) => { const [x, z] = pointAt(rt.pts, rt.cum, s); truck.x = x; truck.z = z; truck.hd = hdAt(rt, s); };
+  let rt = null;
+  truck.x = START.x; truck.z = START.z; truck.v = 0; hazard = false;
+  for (let k = 0; k < 30 && !rt; k++) {
+    while (vtc3.phase === 'done') step(500);
+    if (vtc3.phase === 'request') vtc3.decline(null, t);
+    if (vtc3.ride) vtc3.cancel(t);
+    while (vtc3.phase === 'done') step(500);
+    const r = vtc3.forceRequest(st(), t, { kind: 'normal', profile: 'classique', incident: 'none' });
+    if (!r.ok) continue;
+    vtc3.accept(r.offer.id, t);
+    const g0 = guidance.route;
+    if (g0 && g0.length > 2000 && guidance.dest.source === 'vtc' && g0.maneuvers.some((m) => m.type !== 'arrive' && m.s > 600 && m.s < g0.length - 300)) rt = g0;
+    else vtc3.cancel(t);
+  }
+  ok(!!rt, `embouteillage : approche assez longue pour les essais (${rt && Math.round(rt.length)} m)`);
+  if (rt) {
+    let s = 0;
+    const drive = (to, v = 12) => { while (s < to) { s = Math.min(to, s + v * 0.1); place(rt, s); truck.v = v; step(100); } };
+    const free = (s0) => !rt.maneuvers.some((m) => m.type !== 'arrive' && m.s > s0 - 120 && m.s < s0 + 160);
+    let s0 = 250;
+    while (s0 < rt.length - 1200 && !free(s0)) s0 += 10;
+    drive(s0);
+    const said0 = said2.length, rc0 = guidance.recalcs;
+    const fresh = () => { vtc3.ride.jam.since = 0; vtc3.ride.jam.lastAt = 0; };
+    const jamMsg = () => said2.slice(said0).filter((x) => /Embouteillage|Recalcul/.test(x.s));
+    // feu rouge : arrêt complet 60 s
+    fresh();
+    for (let k = 0; k < 600; k++) { truck.v = 0; step(100); }
+    ok(!jamMsg().length && guidance.recalcs === rc0 && guidance.route === rt, 'arrêt complet de 60 s (feu rouge) : ni embouteillage ni recalcul');
+    // marche arrière au pas pendant 60 s
+    fresh(); reversing = true;
+    const sr = s;
+    for (let k = 0; k < 600; k++) { s = sr + Math.min(20, k * 0.05); place(rt, s); truck.v = 0.5; step(100); }
+    reversing = false;
+    ok(!jamMsg().length && guidance.route === rt, 'marche arrière au pas : ni embouteillage ni recalcul');
+    // bouchon sur l'itinéraire, aucune déviation qui fasse gagner du temps : rien
+    drive(s + 40); fresh();
+    const keep = { ...vtc3.cfg };
+    vtc3.cfg.jamGainS = 1e6;
+    for (let k = 0; k < 600; k++) { s += 0.12; place(rt, s); truck.v = 1.2; step(100); }
+    ok(!jamMsg().length && guidance.recalcs === rc0 && guidance.route === rt, 'bouchon sans déviation plus rapide : rien n’est dit, itinéraire gardé');
+    // en pleine manœuvre (moins de 40 m avant un carrefour) : rien, même si une déviation était acceptée
+    const man = rt.maneuvers.find((m) => m.type !== 'arrive' && m.s > s + 100 && m.s < rt.length - 300);
+    if (man) {
+      drive(man.s - 45); fresh();
+      vtc3.cfg.jamGainS = -1e9; vtc3.cfg.jamGainK = 1e9;
+      for (let k = 0; k < 500; k++) { s += 0.05; place(rt, s); truck.v = 0.5; step(100); }
+      ok(!jamMsg().length && guidance.route === rt, `au pas juste avant une manœuvre (${man.type} à ${Math.round(man.s - s)} m) : ni embouteillage ni recalcul`);
+      drive(man.s + 80);
+    } else console.log(`      (pas de manœuvre devant : s ${Math.round(s)}, manœuvres ${rt.maneuvers.map((m) => m.type + '@' + Math.round(m.s)).join(' ')})`);
+    // bouchon hors carrefour, déviation plus rapide : annoncée, nouvel itinéraire qui contourne la zone
+    vtc3.cfg.jamGainS = -1e9; vtc3.cfg.jamGainK = 1e9;
+    // endroit hors carrefour d'où un contournement existe (au besoin sur une autre course)
+    const probe = () => {
+      for (let s1 = s + 50; s1 < rt.length - 1000; s1 += 20) {
+        if (!free(s1) || !free(s1 + 20)) continue;
+        drive(s1 + 20);
+        if (vtc3._jamDetour({ pos: { x: truck.x, z: truck.z, hd: truck.hd } }, 60, 70)) { s = s1; place(rt, s); step(100); return true; }
+      }
+      return false;
+    };
+    let found = probe();
+    for (let k = 0; k < 15 && !found; k++) {
+      if (vtc3.ride) vtc3.cancel(t);
+      while (vtc3.phase === 'done') step(500);
+      const r = vtc3.forceRequest(st(), t, { kind: 'normal', profile: 'classique', incident: 'none' });
+      if (!r.ok) continue;
+      vtc3.accept(r.offer.id, t);
+      if (!guidance.route || guidance.route.length < 1500) continue;
+      rt = guidance.route; s = 0;
+      found = probe();
+    }
+    ok(found, 'bouchon : endroit contournable trouvé pour l’essai');
+    const rc1 = guidance.recalcs;
+    fresh();
+    for (let k = 0; k < 500 && guidance.route === rt; k++) { s += 0.045; place(rt, s); truck.v = 0.45; step(100); }
+    const msg = jamMsg();
+    ok(guidance.route !== rt && guidance.recalcs === rc1 + 1 && msg.some((x) => /Itinéraire plus rapide/.test(x.s)) && vtc3.ride.incidents.includes('jam'),
+      `bouchon avec déviation plus rapide : « ${msg.map((x) => x.s).join(' / ')} », nouvel itinéraire de ${Math.round(guidance.route.length)} m`);
+    Object.assign(vtc3.cfg, keep);
+    // réglages réels : la déviation n'est retenue que si elle bat le bouchon d'au moins 60 s et 15 %
+    const alt = vtc3._jamDetour({ pos: { x: truck.x, z: truck.z, hd: truck.hd } }, 60, 70);
+    console.log(`      (réglages réels, même endroit : ${alt ? 'déviation retenue, ' + Math.round(alt.gainS) + ' s gagnées' : 'aucune déviation assez rapide'})`);
+    ok(!alt || (alt.gainS >= 60), 'réglages réels : jamais de déviation qui gagne moins de 60 s');
+    vtc3.cancel(t);
+    while (vtc3.phase === 'done') step(500);
+  }
+}
+// ------------------------------------------------------------------ point de prise en charge en retrait de la route
+{
+  const on = roadPointNear(router, START.x, START.z, 500);
+  const pOn = { x: on.x, z: on.z };
+  const vr = new Vtc({ router, guidance, places: () => places });
+  guidance.start({ ...pOn, name: 'sur la route', source: 'vtc' }, { x: on.x + 300, z: on.z, hd: 0.25 });
+  const r0 = vr._stopRadius(pOn);
+  // lieu à 40 m de la route : le GPS s'arrête sur la route, le rayon s'élargit d'autant
+  const pOff = { x: on.x + 40, z: on.z };
+  guidance.start({ ...pOff, name: 'en retrait', source: 'vtc' }, { x: on.x + 300, z: on.z, hd: 0.25 });
+  const P = guidance.route.pts, gap = Math.hypot(P[P.length - 2] - pOff.x, P[P.length - 1] - pOff.z);
+  const r1 = vr._stopRadius(pOff);
+  ok(r0 <= 30 + 5 && Math.abs(r1 - (30 + Math.min(50, gap))) < 0.01 && (gap < 30 || r1 > 30), `rayon de prise en charge : ${r0.toFixed(0)} m sur la route, ${r1.toFixed(0)} m pour un lieu à ${gap.toFixed(0)} m du bout de l'itinéraire`);
+  guidance.stop();
+}
+// ------------------------------------------------------------------ changement de monde de carte
+{
+  const tmpW = path.join(os.tmpdir(), `roaddeck-vtc-monde-${process.pid}.json`);
+  const saidW = [];
+  let W = null;
+  const vw = new Vtc({ router, guidance, places: () => places, file: tmpW, rnd: lcg(11), world: () => W, say: (x) => saidW.push(x), cfg: { requestDelayS: [2, 3], mix: { shared: 0, long: 0, booking: 0, incident: 0 } } });
+  curVtc = vw;
+  truck.x = START.x; truck.z = START.z; truck.v = 0;
+  vw.setOnline(true, t);
+  for (let k = 0; k < 100; k++) step(100);
+  ok(vw.phase === 'idle' && !vw.offer, 'monde de carte pas encore vérifié : aucune demande');
+  W = 'europe';
+  for (let k = 0; k < 200 && vw.phase === 'idle'; k++) step(100);
+  ok(vw.phase === 'request' && vw.offer.world === 'europe', `demande tirée dans le monde actif (${vw.offer && vw.offer.world})`);
+  W = 'idf'; step(100);
+  ok(!vw.offer && vw.phase === 'idle', 'changement de monde : demande en attente retirée');
+  for (let k = 0; k < 200 && vw.phase === 'idle'; k++) step(100);
+  ok(vw.phase === 'request' && vw.offer.world === 'idf', 'nouvelle demande dans le nouveau monde');
+  vw.accept(vw.offer.id, t);
+  const T0 = JSON.stringify(vw.data.totals), H0 = vw.data.history.length;
+  ok(vw.phase === 'pickup' && vw.ride.world === 'idf' && guidance.active && guidance.dest.source === 'vtc', 'course acceptée (monde idf), guidage vers le client');
+  W = 'europe'; step(100);
+  ok(!vw.ride && vw.phase === 'idle' && (!guidance.active || guidance.dest.source !== 'vtc'), 'changement de monde : course annulée, guidage arrêté');
+  ok(JSON.stringify(vw.data.totals) === T0 && vw.data.history.length === H0, 'sans frais ni pénalité : totaux et historique inchangés');
+  ok(saidW.some((x) => /annulée : vous avez changé de carte\. Aucun frais/.test(x)), `message clair : « ${saidW.find((x) => /changé de carte/.test(x))} »`);
+  for (let k = 0; k < 200 && vw.phase === 'idle'; k++) step(100);
+  ok(vw.phase === 'request' && vw.offer.world === 'europe', 'nouvelle course proposée dans le bon monde');
+  vw.decline(null, t);
+  vw.setOnline(false, t);
+  curVtc = vtc3;
+  try { fs.unlinkSync(tmpW); } catch {}
 }
 curVtc = null;
 try { fs.unlinkSync(tmp2); } catch {}

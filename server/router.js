@@ -44,6 +44,7 @@ function isRoundaboutTitle(title) {
   return ROUND_TITLE_RE.test(t) && !MOTORWAY_PF_RE.test(t) && !/\/fork_temp\//.test(String(title || ''));
 }
 const PREFAB_ENTRY_S = 2;        // traversée d'un carrefour (ralentissement)
+const AVOID_FACTOR = 20;         // embouteillage (vtc.js) : arêtes encombrées comptées 20 fois plus longues (contournement)
 const PREFER_FACTOR = 0.85;      // recalcul : on favorise l'itinéraire précédent (évite les oscillations)
 // Prefabs « non routiers » : dépôts, parkings, stations-service, aires... interdits sauf au départ et à l'arrivée
 const RESTRICTED_RE = /\/depot\/|gas_station|\/gas_|parking|truck_stop|rest_area|\/service|garage|warehouse|\/company|bus_station|\/dlc_.*\/depot/i;
@@ -741,7 +742,8 @@ class Router {
   }
 
   // ----------------------------------------------------------- A*
-  // opts.prefer : Set d'arêtes à favoriser (recalcul : itinéraire précédent, contre les oscillations)
+  // opts.prefer : Set d'arêtes à favoriser (recalcul : itinéraire précédent, contre les oscillations) ;
+  // opts.avoid : Set d'arêtes à éviter si possible (embouteillage)
   route(from, to, opts = {}) {
     if (!this.ready) throw new Error('graphe non chargé');
     const t0 = process.hrtime.bigint();
@@ -752,7 +754,8 @@ class Router {
     const { E, eTo, eFrom, eCost, eLen, eSpeed, eFlags, nx, nz, out } = this;
     const tx = dest.x, tz = dest.z;
     const prefer = opts.prefer instanceof Set && opts.prefer.size ? opts.prefer : null;
-    const bias = (e) => (prefer && prefer.has(e) ? PREFER_FACTOR : 1);
+    const avoid = opts.avoid instanceof Set && opts.avoid.size ? opts.avoid : null;
+    const bias = (e) => (prefer && prefer.has(e) ? PREFER_FACTOR : 1) * (avoid && avoid.has(e) ? AVOID_FACTOR : 1);
     // A* sur les arêtes (l'état est l'arête parcourue) : permet de pénaliser virages et demi-tours
     const g = new Float64Array(E).fill(Infinity);
     const pred = new Int32Array(E).fill(-1);

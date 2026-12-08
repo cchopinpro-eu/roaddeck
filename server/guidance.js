@@ -68,6 +68,16 @@ class Guidance {
     return r;
   }
 
+  // Nouvel itinéraire vers la même destination, calculé ailleurs (embouteillage, vtc.js) : annoncé comme un recalcul
+  reroute(r, now = Date.now()) {
+    if (!this.active || !r || !r.ok) return false;
+    this.recalcs++;
+    this.lastRecalc = now;
+    this._setRoute(r, 'recalc');
+    this.recalcAt = now;
+    return true;
+  }
+
   stop() {
     const was = this.active;
     this.reset();

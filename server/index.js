@@ -464,6 +464,9 @@ function vtcPlacesNow() {
 const vtcClientVoice = (v) => require('./vtcprofiles').clientVoice(v, (id) => !!(tts.voices && tts.voices.has(id)), tts.voice);
 const vtc = new Vtc({
   router, guidance, places: vtcPlacesNow, file: VTC_FILE,
+  // monde des lieux : null (aucune demande) tant que, en direct, le monde de carte n'a pas été vérifié sur la position du
+  // camion (mapdata.confirmed) ; une course tirée dans un autre monde est annulée sans frais (vtc.js, _checkWorld)
+  world: () => (!router.ready || !graphWorld ? null : GRAPH_SRC !== 'local' || mode !== 'live' ? graphWorld : mapdata.confirmed && graphWorld === mapdata.world ? graphWorld : null),
   say: (text, urgent, voice) => pcVoice.announce(text, urgent, voice ? vtcClientVoice(voice) : undefined),
   prefetch: (text, voice) => { const o = vtcClientVoice(voice); if (pcVoice.active) tts.synth(text, o && o.voice).catch(() => {}); },
   // portière : ouverture, petit délai, fermeture (vrais enregistrements, server/sounds/vtc/), protégées comme le client
@@ -506,7 +509,7 @@ function vtcInput(p) {
     mode, paused: s.paused || gameAway(), pos: { x: s.pos.x, y: s.pos.y, z: s.pos.z, hd: s.pos.hd }, speedKmh: s.speedKmh, limitKmh: s.limitKmh,
     hazard: s.lights.hazard, hazardKnown: Object.prototype.hasOwnProperty.call(p, 'hz'), gameTime: s.gameTime, timeScale: s.timeScale,
     wear: { cabin: s.wear.cabin, chassis: s.wear.chassis },
-    fuelL: s.fuel.l, fuelLkm: s.fuel.l100 / 100, parkBrake: s.parkBrake,
+    fuelL: s.fuel.l, fuelLkm: s.fuel.l100 / 100, parkBrake: s.parkBrake, reversing: !!s.reversing,
     // météo : le plugin ne la transmet pas ; si un jour un champ « rain » (0 à 1) arrive, le VTC s'en sert
     rain: Number.isFinite(+p.rain) ? +p.rain : null,
   };
