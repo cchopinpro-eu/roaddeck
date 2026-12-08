@@ -51,10 +51,10 @@ function readMap(world, file) {
 }
 
 // ------------------------------------------------------------------ numéros de route le long de l'itinéraire
-let shieldsFor = { world: null, list: [] };
+let shieldsFor = { world: null, ver: null, list: [] };
 function shields() {
-  const w = worldNow();
-  if (shieldsFor.world !== w) shieldsFor = { world: w, list: ((readMap(w, 'labels.json') || {}).shields) || [] };
+  const w = worldNow(), ver = C && C.mapdata ? C.mapdata.version : null; // carte régénérée : relue
+  if (shieldsFor.world !== w || shieldsFor.ver !== ver) shieldsFor = { world: w, ver, list: ((readMap(w, 'labels.json') || {}).shields) || [] };
   return shieldsFor.list;
 }
 function cityName(x, z) {
