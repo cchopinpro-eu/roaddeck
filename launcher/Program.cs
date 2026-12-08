@@ -11,6 +11,8 @@
 //   --capture         enregistre une image de la fenêtre après --capture-delay secondes puis quitte (captures de la doc)
 //
 // Un seul lanceur par port (verrou nommé) : relancer RoadDeck.exe affiche la fenêtre du lanceur déjà ouvert.
+// Arrêt propre demandé de l'extérieur (installeur RoadDeck-Setup.exe, mise à jour) : événement nommé
+// Local\RoadDeck.Launcher.Quit.<pid> ; le lanceur arrête alors son serveur puis se ferme (comme « Quitter RoadDeck »).
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -87,7 +89,7 @@ namespace RoadDeck.Launcher
             if (opt.Root == null)
             {
                 MessageBox.Show("RoadDeck.exe doit rester dans le dossier de RoadDeck (à côté des dossiers server et web).\n\n" +
-                    "Réinstallez RoadDeck ou relancez Installer.bat depuis le dossier décompressé.", "RoadDeck", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    "Réinstallez RoadDeck avec RoadDeck-Setup.exe.", "RoadDeck", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return 1;
             }
             // verrou : un seul lanceur par port ; le second réveille le premier puis s'arrête
@@ -111,7 +113,16 @@ namespace RoadDeck.Launcher
                         }
                     }) { IsBackground = true, Name = "show" };
                     t.Start();
-                    Application.Run(form.Context);
+                    // arrêt propre demandé par l'installeur (mise à jour) : Local\RoadDeck.Launcher.Quit.<pid>
+                    using (var quit = new EventWaitHandle(false, EventResetMode.ManualReset, "Local\\RoadDeck.Launcher.Quit." + System.Diagnostics.Process.GetCurrentProcess().Id))
+                    {
+                        var q = new Thread(() =>
+                        {
+                            try { quit.WaitOne(); form.BeginInvoke((Action)form.Quit); } catch { }
+                        }) { IsBackground = true, Name = "quit" };
+                        q.Start();
+                        Application.Run(form.Context);
+                    }
                 }
                 GC.KeepAlive(mutex);
             }

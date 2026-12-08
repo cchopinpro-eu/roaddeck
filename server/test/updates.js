@@ -4,7 +4,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { UpdateChecker, parseVersion, compareVersions, latestTag, localCommit, INTERVAL_MS } = require('../updates');
+const { UpdateChecker, parseVersion, compareVersions, latestTag, setupAsset, localCommit, INTERVAL_MS } = require('../updates');
 
 let fails = 0;
 const ok = (cond, msg) => { console.log(`${cond ? 'OK   ' : 'ECHEC'} ${msg}`); if (!cond) fails++; };
@@ -63,6 +63,7 @@ const CMP = '/repos/cchopinpro-eu/roaddeck/compare/';
   let s = await u.check();
   ok(s.available && s.latest === '1.3.0' && s.source === 'release' && /releases\/tag\/v1\.3\.0$/.test(s.url), `release 1.3.0 > 1.2.0 : mise à jour signalée (${s.url})`);
   ok(logs.length === 1 && /1\.3\.0 disponible/.test(logs[0]), 'une ligne dans le journal du serveur');
+  ok(s.download === null, 'release sans installeur : pas de lien direct (bandeau : lien vers la release)');
   await u.check();
   ok(gh.calls.length === 1, 'deuxième vérification avant 6 h : pas de nouvelle requête');
   t += INTERVAL_MS - 1000;
@@ -164,6 +165,16 @@ const CMP = '/repos/cchopinpro-eu/roaddeck/compare/';
   ok(s.latest === '1.4.0', 'cache illisible : ignoré');
   fs.writeFileSync(cache, JSON.stringify({ repo: 'autre/depot', checkedAt: t, latest: { source: 'release', version: '9.9.9', tag: 'v9.9.9' } }));
   ok(!new UpdateChecker({ current: '1.2.0', fetch: gh2.fetch, now, cacheFile: cache }).status().available, 'cache d\'un autre dépôt : ignoré');
+
+  // --- installeur joint à la release : lien direct dans le bandeau
+  const dl = (name) => ({ name, browser_download_url: `https://github.com/cchopinpro-eu/roaddeck/releases/download/v1.3.0/${name}` });
+  ok(/RoadDeck-Setup-1\.3\.0\.exe$/.test(setupAsset([dl('RoadDeck-1.3.0-win64.zip'), dl('RoadDeck-Setup.exe'), dl('RoadDeck-Setup-1.3.0.exe')], '1.3.0')), 'installeur de la version préféré');
+  ok(/\/RoadDeck-Setup\.exe$/.test(setupAsset([dl('RoadDeck-1.3.0-win64.zip'), dl('RoadDeck-Setup.exe')], '1.3.0')), 'sinon la copie au nom fixe');
+  ok(setupAsset([dl('RoadDeck-1.3.0-win64.zip'), dl('RoadDeck-Setup-1.3.0.exe.sha256')], '1.3.0') === null && setupAsset(null) === null, 'zip et .sha256 seuls : pas d\'installeur');
+  ok(setupAsset([{ name: 'RoadDeck-Setup.exe', browser_download_url: 'http://exemple.invalid/RoadDeck-Setup.exe' }]) === null, 'lien non https : ignoré');
+  gh = fakeGitHub({ [REL]: release('v1.3.0', { assets: [dl('RoadDeck-1.3.0-win64.zip'), dl('RoadDeck-Setup-1.3.0.exe'), dl('RoadDeck-Setup.exe')] }) });
+  s = await new UpdateChecker({ current: '1.2.0', fetch: gh.fetch, now }).check();
+  ok(s.available && /releases\/download\/v1\.3\.0\/RoadDeck-Setup-1\.3\.0\.exe$/.test(s.download), `release avec installeur : lien direct (${s.download})`);
 
   // --- démarrage : minuteries non bloquantes
   u = new UpdateChecker({ current: '1.2.0', fetch: fakeGitHub({}).fetch, now }).start();

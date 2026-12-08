@@ -2,7 +2,9 @@
 // Indépendant de app.js, comme mapgen-banner.js dont il reprend l'apparence : interroge /api/update (le serveur
 // interroge GitHub au plus toutes les 6 h, server/updates.js) et affiche un bandeau discret en haut de l'écran, sous
 // celui de la carte s'il est là, avec le lien vers la release. « × » l'ignore pour cette version (sur cet appareil).
-// Rien n'est téléchargé ni installé : on télécharge le zip de la release puis on relance Installer.bat.
+// Rien n'est téléchargé ni installé par l'appli : le bandeau donne le lien de l'installeur RoadDeck-Setup.exe de la
+// release (champ « download » de /api/update) ; un double-clic dessus met RoadDeck à jour en gardant les réglages.
+// Release sans installeur : lien vers la page de la release (zip, puis Installer.bat).
 (function () {
   'use strict';
   if (/[?&]embed=/.test(location.search)) return; // GPS de l'overlay : pas de bandeau
@@ -31,9 +33,11 @@
     const title = s.source === 'commit'
       ? `Mise à jour disponible : ${s.ahead} nouveau${s.ahead > 1 ? 'x' : ''} changement${s.ahead > 1 ? 's' : ''} sur GitHub`
       : `Mise à jour ${esc(s.latest)} disponible`;
-    const how = s.source === 'release' ? ' · téléchargez le zip, puis lancez Installer.bat' : '';
+    const how = s.download ? ' · téléchargez RoadDeck-Setup.exe puis double-cliquez dessus (réglages gardés)'
+      : s.source === 'release' ? ' · téléchargez le zip, puis lancez Installer.bat' : '';
     el.innerHTML = `<span style="flex:1">${title}<br><small style="color:#a4acb7;font-weight:500">Version installée : ${esc(s.current)}${how}</small></span>` +
-      (s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener" style="color:#ffa64a;white-space:nowrap">Voir</a>` : '') +
+      (s.download ? `<a href="${esc(s.download)}" rel="noopener" style="color:#ffa64a;white-space:nowrap">Télécharger</a>`
+        : s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener" style="color:#ffa64a;white-space:nowrap">Voir</a>` : '') +
       '<button type="button" aria-label="Ignorer cette mise à jour" title="Ignorer cette mise à jour" style="background:none;border:0;color:#a4acb7;font-size:18px;cursor:pointer;padding:0 4px">×</button>';
     el.querySelector('button').onclick = () => { try { localStorage.setItem(DISMISS_KEY, keyOf(s)); } catch {} hide(); };
     place();

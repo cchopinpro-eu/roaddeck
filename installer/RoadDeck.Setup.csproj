@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- RoadDeck-Setup.exe : installeur en un seul fichier (voir installer/Program.cs et docs/publication.md).
+       Même chaîne que le lanceur RoadDeck.exe : .NET Framework 4.8 (présent d'office sur Windows 10 1903+ et 11), WinForms.
+       Le paquet de release (RoadDeck-x.y.z-win64.zip) est embarqué en ressource « payload.zip » :
+         dotnet build installer\RoadDeck.Setup.csproj -c Release -p:Version=1.3.0 -p:Payload=C:\...\RoadDeck-1.3.0-win64.zip
+       (tools\release.ps1 le fait). Sans -p:Payload, l'exe demande /paquet=<zip> (tests). -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <LangVersion>latest</LangVersion>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <Nullable>disable</Nullable>
+    <AssemblyName>RoadDeck-Setup</AssemblyName>
+    <RootNamespace>RoadDeck.Setup</RootNamespace>
+    <ApplicationIcon>..\launcher\RoadDeck.ico</ApplicationIcon>
+    <!-- asInvoker : pas de demande de droits administrateur (sinon Windows en demande d'office pour un exe « Setup ») -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version>1.0.0</Version>
+    <Product>RoadDeck</Product>
+    <Company>RoadDeck</Company>
+    <Description>RoadDeck : installation et mise à jour (écran de bord pour Euro Truck Simulator 2)</Description>
+    <Copyright>GPL-3.0-or-later</Copyright>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <DebugType>none</DebugType>
+    <SatelliteResourceLanguages>fr</SatelliteResourceLanguages>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- partagés avec le lanceur : thème et contrôles plats, recherche du jeu -->
+    <Compile Include="..\launcher\Ui.cs" Link="Ui.cs" />
+    <Compile Include="..\launcher\GameLocator.cs" Link="GameLocator.cs" />
+    <EmbeddedResource Include="..\launcher\RoadDeck.ico" LogicalName="RoadDeck.ico" />
+    <EmbeddedResource Include="$(Payload)" LogicalName="payload.zip" Condition="'$(Payload)' != ''" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+  </ItemGroup>
+</Project>

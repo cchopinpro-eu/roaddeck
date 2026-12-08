@@ -2,9 +2,16 @@
 #
 #   powershell -ExecutionPolicy Bypass -File tools\release.ps1 [-Version 1.0.0] [-Sortie dist-release]
 #              [-NodeExe C:\...\node.exe] [-SansCompilation]
+#   powershell -ExecutionPolicy Bypass -File tools\release.ps1 -SetupDepuis dist-release\RoadDeck-1.3.0-win64.zip
+#              (refait seulement l'installeur à partir d'un paquet déjà construit)
 #
-# Résultat : <Sortie>\RoadDeck-<version>-win64.zip (+ .sha256), construit à partir du COMMIT COURANT (git archive :
-# les modifications non commitées et les fichiers ignorés, comme server\data, n'y entrent jamais).
+# Résultat, dans <Sortie>, construit à partir du COMMIT COURANT (git archive : les modifications non commitées et les
+# fichiers ignorés, comme server\data, n'y entrent jamais) :
+#   RoadDeck-Setup-<version>.exe (+ .sha256)  installeur en un seul fichier : LA méthode d'installation (installer\)
+#   RoadDeck-Setup.exe (+ .sha256)            copie au nom fixe, pour le lien .../releases/latest/download/RoadDeck-Setup.exe
+#   RoadDeck-<version>-win64.zip (+ .sha256)  version « portable » (décompresser puis Installer.bat), en secours
+# L'installeur embarque le zip (ressource payload.zip). Il n'est pas signé : Windows SmartScreen affiche « Windows a
+# protégé votre ordinateur » (« Informations complémentaires », puis « Exécuter quand même »).
 #
 # Contenu du zip (dossier RoadDeck-<version>-win64\) :
 #   RoadDeck.exe                       lanceur (zone de notification, QR code, installation dans le jeu ; .NET Framework 4.8)
@@ -22,7 +29,8 @@ param(
     [string]$Version = "",
     [string]$Sortie = "",
     [string]$NodeExe = "",
-    [switch]$SansCompilation
+    [switch]$SansCompilation,
+    [string]$SetupDepuis = ""
 )
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
@@ -45,6 +53,40 @@ function Run($exe, [string[]]$a, $cwd) {
     try { & $exe @a; if ($LASTEXITCODE) { throw "$exe $($a -join ' ') : code $LASTEXITCODE" } } finally { Pop-Location }
 }
 function Write-Utf8Bom($path, $text) { [IO.File]::WriteAllText($path, $text, (New-Object Text.UTF8Encoding $true)) }
+function Write-Sha256($file) {
+    $h = (Get-FileHash -Algorithm SHA256 $file).Hash.ToLower()
+    Set-Content -Encoding ASCII "$file.sha256" "$h  $(Split-Path -Leaf $file)"
+    return $h
+}
+
+# Installeur RoadDeck-Setup-<version>.exe : installer\RoadDeck.Setup.csproj (.NET Framework 4.8, comme RoadDeck.exe)
+# avec le zip du paquet en ressource, puis la copie au nom fixe RoadDeck-Setup.exe ; .sha256 pour chacun.
+function Build-Setup($zip, $srcRoot, $ver) {
+    Step "6. Installeur RoadDeck-Setup-$ver.exe (paquet embarqué : $(Split-Path -Leaf $zip))"
+    $sb = Join-Path $work "setup"
+    Remove-Item -Recurse -Force $sb -ErrorAction SilentlyContinue
+    Run dotnet @("build", (Join-Path $srcRoot "installer\RoadDeck.Setup.csproj"), "-c", "Release", "-nologo", "-v", "q", "--no-incremental",
+        "-p:Version=$ver", "-p:Payload=$zip", "-o", $sb) $srcRoot
+    $exe = Join-Path $Sortie "RoadDeck-Setup-$ver.exe"
+    $fixe = Join-Path $Sortie "RoadDeck-Setup.exe"
+    Copy-Item -Force (Join-Path $sb "RoadDeck-Setup.exe") $exe
+    Copy-Item -Force $exe $fixe
+    $h = Write-Sha256 $exe
+    Write-Sha256 $fixe | Out-Null
+    $mb = [math]::Round((Get-Item $exe).Length / 1MB, 1)
+    Write-Host "Installeur prêt : $exe ($mb Mo) et sa copie au nom fixe $fixe" -ForegroundColor Green
+    Write-Host "SHA-256         : $h"
+}
+
+if ($SetupDepuis) {
+    # installeur seul, à partir d'un paquet existant (sources de l'installeur : copie de travail actuelle)
+    $z = (Resolve-Path $SetupDepuis).Path
+    $m = [regex]::Match((Split-Path -Leaf $z), '^RoadDeck-(.+)-win64\.zip$')
+    if ($m.Success -and -not $PSBoundParameters.ContainsKey("Version")) { $Version = $m.Groups[1].Value }
+    New-Item -ItemType Directory -Force $Sortie, $work | Out-Null
+    Build-Setup $z $root $Version
+    exit 0
+}
 
 Push-Location $root
 try {
@@ -195,8 +237,10 @@ Step "5. Archive"
 $zipOut = Join-Path $Sortie "$name.zip"
 Remove-Item $zipOut -ErrorAction SilentlyContinue
 Run $bsdtar @("-a", "-c", "-f", $zipOut, "-C", $Sortie, $name) $Sortie
-$hash = (Get-FileHash -Algorithm SHA256 $zipOut).Hash.ToLower()
-Set-Content -Encoding ASCII "$zipOut.sha256" "$hash  $name.zip"
+$hash = Write-Sha256 $zipOut
 $mb = [math]::Round((Get-Item $zipOut).Length / 1MB, 1)
-Write-Host "Paquet prêt : $zipOut ($mb Mo)" -ForegroundColor Green
+Write-Host "Paquet prêt : $zipOut ($mb Mo) (version « portable »)" -ForegroundColor Green
 Write-Host "SHA-256     : $hash"
+
+# ------------------------------------------------------------------ 6. installeur
+Build-Setup $zipOut $src $Version
