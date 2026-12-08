@@ -57,11 +57,13 @@ mission, le carburant, une **carte complète générée à partir de votre jeu**
    - copie les plugins dans `<jeu>\bin\win_x64\plugins` et le mod `RoadDeck_Screen.scs` dans
      `Documents\Euro Truck Simulator 2\mod` ;
    - crée le raccourci **RoadDeck** (bureau et menu Démarrer) ;
+   - enregistre le **démarrage avec le jeu** : quand Euro Truck Simulator 2 charge le plugin, RoadDeck se lance tout
+     seul (caché, dans la zone de notification) s'il ne tourne pas déjà ;
    - propose d'ouvrir le pare-feu (TCP 8080, 8443 et 80, UDP 5353 pour `roaddeck.local` ; réseau privé
      seulement) et de télécharger la voix française (environ 90 Mo).
 4. **Lancez RoadDeck** (raccourci) : la fenêtre **RoadDeck** affiche un grand QR code, l'adresse à taper et l'état
    (serveur, jeu détecté, plugin et mod installés, données reçues), avec les boutons *Installer dans le jeu*,
-   *Ouvrir sur ce PC*, *Redémarrer* et la case *Lancer avec Windows*. Fermer la fenêtre la range près de l'horloge :
+   *Ouvrir sur ce PC*, *Redémarrer* et les cases *Lancer avec Windows* et *Démarrer avec le jeu*. Fermer la fenêtre la range près de l'horloge :
    RoadDeck continue de tourner (clic droit sur l'icône, *Quitter RoadDeck* pour l'arrêter). Au premier lancement,
    la carte est générée à partir des fichiers du jeu : une à deux minutes, l'avancement s'affiche dans l'appli.
 5. **Sur le téléphone** (même Wi-Fi) : **scannez le QR code** avec l'appareil photo, ou ouvrez
@@ -146,6 +148,21 @@ Activez *RoadDeck Screen* dans le gestionnaire de mods, utilisez DirectX 11 et g
 Installez la voix depuis la page Carte et mods (bouton « Installer la voix »), ou choisissez la voix du téléphone dans
 les réglages. La voix Piper est téléchargée depuis ses dépôts officiels (voir [THIRD_PARTY.md](THIRD_PARTY.md)).
 
+**RoadDeck démarre-t-il tout seul avec le jeu ?**
+Oui, depuis cette version : au chargement du jeu, le plugin de télémétrie vérifie si RoadDeck tourne déjà (fenêtre
+RoadDeck ouverte ou serveur qui répond sur le port 8080) et sinon le lance, caché, sans ralentir ni bloquer le jeu.
+Jamais deux RoadDeck à la fois. Pour le couper : décochez *Démarrer avec le jeu* dans la fenêtre RoadDeck (ou
+installez avec `-SansLancementAuto`). Depuis les sources, `plugin\install.bat` enregistre `start-hidden.vbs`, ou
+lancez une fois `RoadDeck.exe`, qui s'enregistre lui-même. Journal : `%LOCALAPPDATA%\RoadDeck\autolaunch.log`.
+
+**Comment savoir qu'une nouvelle version est sortie ?**
+RoadDeck regarde la page *Releases* du dépôt GitHub au démarrage puis au plus toutes les 6 heures (API publique de
+GitHub, rien d'autre n'est envoyé). Quand une version plus récente existe, un bandeau discret « Mise à jour x.y.z
+disponible » s'affiche en haut de l'appli, avec le lien vers la release ; la croix l'ignore pour cette version. Pour
+mettre à jour : téléchargez le zip, décompressez-le, fermez le jeu et lancez `Installer.bat` (carte et réglages
+gardés). Pour ne plus vérifier : réglage *Vérifier les mises à jour* (bouton Destination de la carte, section
+RoadDeck).
+
 **Est-ce que RoadDeck modifie le jeu ?**
 Non. Il lit les archives du jeu et des mods sans les modifier ; il ajoute seulement deux plugins (DLL) et un mod
 facultatif, retirés par la désinstallation.
@@ -153,7 +170,7 @@ facultatif, retirés par la désinstallation.
 ## Désinstallation
 
 Lancez **`Desinstaller.bat`** (dans le dossier décompressé ou dans `%LOCALAPPDATA%\Programs\RoadDeck`). Il retire les
-plugins du jeu, le mod RoadDeck Screen, les raccourcis, le lancement avec Windows et les règles de pare-feu, puis demande s'il faut aussi
+plugins du jeu, le mod RoadDeck Screen, les raccourcis, le lancement avec Windows et avec le jeu et les règles de pare-feu, puis demande s'il faut aussi
 supprimer les données (carte générée, réglages, voix téléchargée, dans `%LOCALAPPDATA%\RoadDeck`). Rien d'autre
 n'est modifié sur le PC.
 

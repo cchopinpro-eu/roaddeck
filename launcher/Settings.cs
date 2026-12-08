@@ -83,6 +83,44 @@ namespace RoadDeck.Launcher
         public static void Refresh(Options o) { if (Enabled(o)) Set(o, true); }
     }
 
+    // « Démarrer avec le jeu » : le plugin de télémétrie (plugin/autolaunch.h) lance RoadDeck quand le jeu le charge,
+    // s'il ne tourne pas déjà. Réglages lus par le plugin : HKCU\Software\RoadDeck
+    //   LaunchCommand  = "<RoadDeck.exe>" --tray   (réécrit à chaque démarrage du lanceur principal : suit un déplacement)
+    //   LaunchWithGame = 1 | 0                      (absent = 1)
+    //   Port           = port HTTP sondé par le plugin (8080)
+    // Seul le lanceur principal (port 8080) s'enregistre : une instance de test ne remplace pas la commande.
+    static class GameLaunch
+    {
+        const string Key = @"Software\RoadDeck";
+
+        public static bool Enabled()
+        {
+            try { using (var k = Registry.CurrentUser.OpenSubKey(Key)) return !(k?.GetValue("LaunchWithGame") is int v) || v != 0; }
+            catch { return true; }
+        }
+
+        public static void Set(bool on)
+        {
+            try { using (var k = Registry.CurrentUser.CreateSubKey(Key)) k.SetValue("LaunchWithGame", on ? 1 : 0, RegistryValueKind.DWord); }
+            catch { }
+        }
+
+        public static void Register(Options o)
+        {
+            if (o.Port != 8080) return;
+            try
+            {
+                var exe = Process.GetCurrentProcess().MainModule.FileName;
+                using (var k = Registry.CurrentUser.CreateSubKey(Key))
+                {
+                    k.SetValue("LaunchCommand", $"\"{exe}\" --tray", RegistryValueKind.String);
+                    k.SetValue("Port", o.Port, RegistryValueKind.DWord);
+                }
+            }
+            catch { }
+        }
+    }
+
     // Lien roaddeck.digi-nord.eu/go : server\data\discover.json { "enabled": true|false, ... } (lu par server/discover.js)
     static class Discover
     {

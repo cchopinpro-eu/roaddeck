@@ -25,6 +25,8 @@ static void setb(const char *n, bool v) { auto it = chans.find(n); if (it == cha
 
 int main(int argc, char **argv)
 {
+    // pas de lancement automatique de RoadDeck depuis le faux jeu (sauf ROADDECK_AUTOLAUNCH defini a la main)
+    if (!GetEnvironmentVariableA("ROADDECK_AUTOLAUNCH", nullptr, 0)) SetEnvironmentVariableA("ROADDECK_AUTOLAUNCH", "0");
     const char *dll = argc > 1 ? argv[1] : "roaddeck_telemetry.dll";
     int frames = argc > 2 ? atoi(argv[2]) : 60;
     HMODULE h = LoadLibraryA(dll);

@@ -34,6 +34,11 @@ const ok = (cond, msg) => { console.log(`${cond ? 'OK   ' : 'ECHEC'} ${msg}`); i
   const ph = await get('/ingame/phone.txt?w=512&h=1008');
   ok(ph.status === 200 && ph.body.startsWith('RDS1 512 1008') && ph.body.trim().endsWith('E'), `GET /ingame/phone.txt -> ${ph.status}, ${ph.body.length} o`);
   ok((await get('/api/vtc/accept')).status === 405, 'GET /api/vtc/accept refusé (POST attendu)');
+  // mises à jour (server/updates.js) : état seulement (lecture, aucune requête vers GitHub)
+  const upd = await get('/api/update');
+  let uj = null;
+  try { uj = JSON.parse(upd.body); } catch {}
+  ok(upd.status === 200 && uj && typeof uj.current === 'string' && typeof uj.enabled === 'boolean' && typeof uj.available === 'boolean', `GET /api/update -> ${upd.status} (version ${uj && uj.current}, vérification ${uj && uj.enabled ? 'active' : 'coupée'})`);
   // sons de portière (vrais enregistrements de server/sounds/vtc/) servis à l'appli
   for (const k of ['door-open', 'door']) {
     const w = await get(`/api/vtc/sound/${k}.wav`);

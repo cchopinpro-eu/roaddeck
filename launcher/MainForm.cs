@@ -29,7 +29,7 @@ namespace RoadDeck.Launcher
         readonly float S; // échelle (DPI / 96)
         readonly Font fTitle, fBig, fText, fSmall, fBold, fRow;
         readonly FlatButton btnInstall, btnOpen, btnRestart, btnStop;
-        readonly FlatCheck chkStartup, chkGo;
+        readonly FlatCheck chkStartup, chkGo, chkGame;
         readonly Timer timer;
         readonly ToolStripMenuItem miStartStop;
 
@@ -90,7 +90,13 @@ namespace RoadDeck.Launcher
                 Flash(on ? "Lien /go activé : le serveur redémarre" : "Lien /go désactivé : le serveur redémarre", Theme.Text2);
                 if (server.State == ServerState.Running) server.Restart();
             });
+            chkGame = Check("Démarrer avec le jeu", 560, 530, 190, GameLaunch.Enabled(), (on) =>
+            {
+                GameLaunch.Set(on);
+                Flash(on ? "RoadDeck démarrera tout seul au lancement du jeu" : "RoadDeck ne démarrera plus avec le jeu", Theme.Text2);
+            });
             Startup.Refresh(opt);
+            GameLaunch.Register(opt);
 
             // zone de notification
             var menu = new ContextMenuStrip { ShowImageMargin = false };
@@ -436,9 +442,9 @@ namespace RoadDeck.Launcher
                 TextRenderer.DrawText(g, message, fText, new Rectangle(D(54), D(520), D(796), D(44)), Theme.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
 
 
-                chkStartup.Visible = chkGo.Visible = false;
+                chkStartup.Visible = chkGo.Visible = chkGame.Visible = false;
             }
-            else chkStartup.Visible = chkGo.Visible = true;
+            else chkStartup.Visible = chkGo.Visible = chkGame.Visible = true;
         }
 
         void DrawPill(Graphics g)

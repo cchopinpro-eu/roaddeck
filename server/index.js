@@ -233,6 +233,19 @@ function saveSettings() {
   fs.renameSync(tmp, SETTINGS_FILE);
 }
 const tts = new Tts(path.join(__dirname, 'cache', 'tts'), settings.ttsVoice);
+// Mises à jour publiées sur GitHub (server/updates.js) : au démarrage puis au plus toutes les 6 h, résultat en cache,
+// bandeau dans l'appli (web/update-banner.js). Réglage « Vérifier les mises à jour » (settings.updateCheck) ;
+// ROADDECK_UPDATE_CHECK=0 ou ROADDECK_OFFLINE=1 (tests) la coupent.
+const UPDATE_CHECK_ALLOWED = process.env.ROADDECK_UPDATE_CHECK !== '0' && process.env.ROADDECK_OFFLINE !== '1';
+const updatesMod = require('./updates');
+const updates = new updatesMod.UpdateChecker({
+  current: require('./package.json').version,
+  cacheFile: path.join(DATA_DIR, 'update-check.json'),
+  enabled: () => UPDATE_CHECK_ALLOWED && settings.updateCheck !== false,
+  commit: updatesMod.localCommit(path.join(__dirname, '..')),
+  log: (t) => console.log(t),
+}).start();
+const updateView = () => ({ ...updates.status(), allowed: UPDATE_CHECK_ALLOWED });
 const ttsHello = () => (tts.available ? { voice: tts.voice, label: tts.label() } : null);
 if (tts.available) setTimeout(() => tts.warm(), 1500);
 
@@ -705,6 +718,24 @@ async function handle(req, res) {
       res.writeHead(200, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-store' });
       return res.end(JSON.stringify(p ? normalize(p, mode) : null));
     }
+    if (pathname === '/api/update') {
+      // Mises à jour : GET état ; POST { enabled: bool } (réglage, tous les appareils) ou { action: 'check' } (PC seulement)
+      if (req.method === 'POST') {
+        let body;
+        try { body = await readJson(req); } catch { return sendJson(res, 400, { ok: false, error: 'JSON invalide' }); }
+        if (body && typeof body.enabled === 'boolean') {
+          settings.updateCheck = body.enabled;
+          saveSettings();
+          console.log(`[MAJ] vérification des mises à jour ${body.enabled ? 'activée' : 'désactivée'}`);
+          if (body.enabled) await updates.check();
+        } else if (body && body.action === 'check') {
+          if (!isLocalAddress(req.socket.remoteAddress)) return sendJson(res, 403, { ok: false, error: 'vérification possible seulement depuis le PC où tourne RoadDeck' });
+          await updates.check({ force: true });
+        } else return sendJson(res, 400, { ok: false, error: '{ enabled } ou { action: "check" } attendu' });
+        return sendJson(res, 200, { ok: true, ...updateView() });
+      }
+      return sendJson(res, 200, updateView());
+    }
     if (pathname === '/api/info') {
       res.writeHead(200, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-store' });
       return res.end(JSON.stringify({
@@ -714,6 +745,7 @@ async function handle(req, res) {
         idfmapCache: idfmap.stats,
         https: httpsUrl(),
         tts: tts.info(),
+        update: updateView(),
         pcVoice: { ...pcVoice.info(), allowed: PCVOICE_ALLOWED },
         map: mapdata.available ? { ...mapdata.info(), graphSource: GRAPH_SRC, graphWorld } : null,
         vtc: { on: vtc.online, phase: vtc.phase, file: path.basename(VTC_FILE), rides: vtc.data.totals.rides, earnings: vtc.data.totals.earnings, hazardKnown: vtc.hazardKnown },
