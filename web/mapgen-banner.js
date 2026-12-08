@@ -1,6 +1,8 @@
 // RoadDeck - bandeau « préparation de la carte » (premier lancement, jeu ou mods de carte modifiés).
 // Indépendant de app.js : interroge /api/mapgen et affiche en haut de l'écran l'avancement de la génération,
-// ou un lien vers carte.html si le jeu est introuvable ou si la génération a échoué.
+// ou un lien vers carte.html si le jeu est introuvable ou si la génération a échoué. Génération lancée toute seule
+// parce que le jeu a chargé un profil avec d'autres mods (server/mapwatch.js) : « Nouvelle carte détectée », puis
+// « Carte à jour » une fois la carte rechargée (sans redémarrage, basemap.js suit la nouvelle version).
 (function () {
   'use strict';
   if (/[?&]embed=/.test(location.search)) return; // GPS de l'overlay : pas de bandeau
@@ -30,12 +32,15 @@
     let next = 15000;
     if (!s) hide();
     else if (s.state === 'running') {
-      show(`<span style="flex:1">Préparation de la carte depuis les fichiers du jeu… <b>${s.pct} %</b><br><small style="color:#a4acb7;font-weight:500">${String(s.detail || '').replace(/</g, '&lt;')}</small></span>`, 'run');
+      show(`<span style="flex:1">${s.autoRun ? 'Nouvelle carte détectée : génération en cours…' : 'Préparation de la carte depuis les fichiers du jeu…'} <b>${s.pct} %</b><br><small style="color:#a4acb7;font-weight:500">${String(s.detail || '').replace(/</g, '&lt;')}</small></span>`, 'run');
       next = 1500;
     } else if (s.state === 'done' && s.restartPending) {
       show(`<span style="flex:1">Carte prête. ${s.launcher ? 'Redémarrage de RoadDeck…' : 'Redémarrez RoadDeck pour l’utiliser.'}</span>`, 'ok');
       if (s.launcher) setTimeout(() => location.reload(), 7000);
       next = 3000;
+    } else if (s.state === 'done' && s.hot && s.finishedAt && s.now - s.finishedAt < 60000) {
+      show('<span style="flex:1">Carte à jour : la nouvelle carte est chargée.</span>', 'ok');
+      next = 5000;
     } else if (s.state === 'nogame' && !s.mapAvailable) {
       show('<span style="flex:1">Euro Truck Simulator 2 introuvable : indiquez son dossier pour générer la carte.</span>', 'err');
     } else if (s.state === 'error') {

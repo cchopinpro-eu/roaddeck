@@ -59,6 +59,15 @@ class MapData {
     this.reason = this.override !== 'auto' ? 'manuel' : st.world ? 'dernier utilisé' : 'par défaut';
   }
 
+  // Carte régénérée pendant que le serveur tourne (mapgen.js) : relit worlds.json et les grilles de présence. La
+  // version change : l'appli (basemap.js, ?v=) et l'écran en jeu (ingame.js) relisent tuiles et étiquettes.
+  reload() {
+    this.presence.clear();
+    this.samples = [];
+    this.load();
+    return this.available;
+  }
+
   _save() {
     try { fs.writeFileSync(STATE_FILE, JSON.stringify({ world: this.world, override: this.override })); } catch {}
   }
