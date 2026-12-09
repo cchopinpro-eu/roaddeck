@@ -60,6 +60,9 @@ static class Program
         Ok(!UpdateRules.IsReleaseUrl(null) && !UpdateRules.IsReleaseUrl("") && !UpdateRules.IsReleaseUrl("pas une adresse"), "adresse vide ou illisible : refusée");
         Ok(UpdateRules.IsAllowedHop("https://objects.githubusercontent.com/github-production-release-asset-2e65be/123?X-Amz-Signature=abc", false), "redirection vers objects.githubusercontent.com : acceptée");
         Ok(UpdateRules.IsAllowedHop("https://release-assets.githubusercontent.com/github-production-release-asset/123?sp=r", false), "redirection vers release-assets.githubusercontent.com : acceptée");
+        // adresse réelle servie par GitHub (déc. 2026) : paramètres encodés (%2F, %3B, %3D)
+        Ok(UpdateRules.IsAllowedHop("https://release-assets.githubusercontent.com/github-production-release-asset/1485983105/6e8d179a-8e45-4d29-8759-db026f6e0000?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-09T19%3A20%3A00Z&rscd=attachment%3B+filename%3DRoadDeck-Setup-1.5.0.exe&rsct=application%2Foctet-stream&skoid=abc&sig=a%2Bb%2Fc%3D", false), "redirection GitHub avec paramètres encodés (%2F dans la requête) : acceptée");
+        Ok(!UpdateRules.IsAllowedHop("https://release-assets.githubusercontent.com/a%2F..%2Fb?x=1", false), "séparateur encodé dans le chemin : toujours refusé");
         Ok(!UpdateRules.IsAllowedHop("https://objects.githubusercontent.com/x", true), "stockage GitHub en première adresse : refusé");
         Ok(!UpdateRules.IsAllowedHop("http://objects.githubusercontent.com/x", false), "redirection en http : refusée");
         Ok(!UpdateRules.IsAllowedHop("https://evil.example/RoadDeck-Setup-1.4.1.exe", false), "redirection vers un autre site : refusée");

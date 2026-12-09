@@ -3,6 +3,15 @@
 Les paquets de chaque version sont sur la page des
 [versions](https://github.com/cchopinpro-eu/roaddeck/releases) (empreinte SHA-256 publiée à côté).
 
+## 1.5.1
+
+### Correction
+
+- **Mise à jour automatique** : le téléchargement était refusé (« adresse refusée ») depuis que GitHub sert les
+  fichiers depuis release-assets.githubusercontent.com avec des paramètres encodés. Le contrôle de sécurité ne porte
+  plus que sur le chemin de l'adresse. Depuis la 1.4.x, installez cette version à la main une fois
+  (RoadDeck-Setup.exe) ; les suivantes s'installeront seules.
+
 ## 1.5.0
 
 ### Auto-école
