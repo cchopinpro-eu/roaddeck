@@ -3,6 +3,21 @@
 Les paquets de chaque version sont sur la page des
 [versions](https://github.com/cchopinpro-eu/roaddeck/releases) (empreinte SHA-256 publiée à côté).
 
+## 1.5.2
+
+### Auto-école : un examen plus juste
+
+- **Freinage d'urgence** : la consigne passe avant toute autre phrase (bip puis « Freinage d'urgence ! ») et le
+  chrono ne démarre qu'au moment où l'examinateur la prononce. Avant, l'écran l'affichait parfois une dizaine de
+  secondes avant la voix, ce qui donnait un temps de réaction et une distance d'arrêt faussés. Temps de réaction
+  toléré un peu plus large (1,5 s, faute à partir de 2,5 s).
+- **Vitesse** : petite marge comme un vrai compteur, 5 km/h jusqu'à 50 et 7 km/h au-delà. 33 km/h en zone 30 n'est
+  plus une faute ; 39 km/h en zone 30 en reste une.
+- **Allure trop lente** : simple remarque, plus jamais de point retiré (RoadDeck ne voit pas le véhicule devant vous),
+  et plus rien quand vous roulez au pas dans le trafic ou en zone 30.
+- **Frein de stationnement** : à l'arrêt final, l'examinateur vous le rappelle au bout de 6 s ; la faute n'est comptée
+  que si vous ne l'avez toujours pas serré 15 s après l'arrêt.
+
 ## 1.5.1
 
 ### Correction

@@ -66,17 +66,21 @@ function filePath(name) {
 
 // Voix : PC (en direct seulement, pcvoice.js) + appli (message rdx-say, lu par web/extras.js)
 function sayFor(id, opts) {
-  return (text, urgent) => {
+  // extra : { now (consigne immédiate, coupe tout), onStart (appelé quand la voix du PC commence la phrase) } ;
+  // renvoie 'deferred' si onStart sera appelé plus tard par la voix du PC
+  return (text, urgent, extra) => {
     if (!text || !isOn(id)) return;
     text = U.lettres(text);   // derniers chiffres (numéros de rue, arrondissements) en lettres
-    try { if (D.pcVoice) D.pcVoice.announce(text, !!urgent, opts ? opts() : undefined); } catch {}
+    let r;
+    try { if (D.pcVoice && D.pcVoice.announce(text, !!urgent, { ...(opts ? opts() : {}), ...(extra || {}) })) r = extra && extra.onStart ? 'deferred' : undefined; } catch {}
     D.broadcast({ t: 'rdx-say', pack: id, text, urgent: !!urgent, live: D.mode() === 'live' });
+    return r;
   };
 }
 function soundFor(id) {
-  return (name) => {
+  return (name, o) => {
     if (!isOn(id) || !soundFiles[name]) return;
-    try { if (D.pcVoice) D.pcVoice.sound(soundFiles[name], name === 'alerte'); } catch {}
+    try { if (D.pcVoice) D.pcVoice.sound(soundFiles[name], name === 'alerte', o && o.now ? { now: true } : {}); } catch {}
     D.broadcast({ t: 'rdx-sound', pack: id, name, live: D.mode() === 'live' });
   };
 }

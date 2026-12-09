@@ -54,8 +54,10 @@ const st = () => ({ mode: 'live', paused: false, pos: { x: truck.x, y: 0, z: tru
   ok(A.s.faults.length === 1 && /oublié \(virage à droite\)/.test(A.s.faults[0].label), `virage à droite sans clignotant : ${A.s.faults[0] && A.s.faults[0].label}`);
   turn(+1, { right: true });
   ok(A.s.faults.length === 2 && A.s.faults[1].label === 'Mauvais clignotant', 'virage à gauche, clignotant droit : mauvais clignotant');
-  speedTo(55); step(30);
-  ok(A.s.faults.length === 3 && /Léger dépassement/.test(A.s.faults[2].label), 'léger dépassement (55 pour 50)');
+  speedTo(54); step(40);
+  ok(A.s.faults.length === 2, '54 pour 50 : dans la tolérance, pas de faute');
+  speedTo(57); step(40);
+  ok(A.s.faults.length === 3 && /Léger dépassement/.test(A.s.faults[2].label), 'léger dépassement (57 pour 50)');
   speedTo(65); step(30);
   ok(A.s.faults.length === 4 && /^Excès/.test(A.s.faults[3].label), 'excès (65 pour 50)');
   ok(!A.s.faults.some((f) => /Accélération/.test(f.label)), 'accélérations progressives : pas de faute');
@@ -85,8 +87,8 @@ const st = () => ({ mode: 'live', paused: false, pos: { x: truck.x, y: 0, z: tru
 // ---------------------------------------------------------------- chocs : qui a percuté qui ? allure trop lente
 {
   const said3 = [];
-  let v = 19, rev = false, thr = 0.2, brk = 0, wear = 0.01;
-  const st3 = () => ({ ...st(), speedKmh: v, reversing: rev, throttle: thr, brake: brk, limitKmh: 30, wear: { cabin: wear, chassis: 0.01 } });
+  let v = 19, rev = false, thr = 0.2, brk = 0, wear = 0.01, lim3 = 30;
+  const st3 = () => ({ ...st(), speedKmh: v, reversing: rev, throttle: thr, brake: brk, limitKmh: lim3, wear: { cabin: wear, chassis: 0.01 } });
   const C = new AutoEcole({ rnd: lcg(7), say: (x) => said3.push(x) });
   const tick = (n = 1) => { for (let i = 0; i < n; i++) { t += 50; C.tick(st3(), null, t); } };
   // impact au tick suivant, puis profil de vitesse « after » (une valeur par tick de 50 ms)
@@ -121,17 +123,45 @@ const st = () => ({ mode: 'live', paused: false, pos: { x: truck.x, y: 0, z: tru
   for (let i = 0; i < 10; i++) { v -= 2.5; tick(); }
   hit(0.03, [v, v + 7, v + 6]);
   ok(!C.s.elim && last().info && /brusque/.test(said3[said3.length - 1]), `percuté après un freinage brusque : « ${said3[said3.length - 1]} »`);
-  // allure trop lente : 15 km/h en zone 30 sans raison -> remarques, puis 1 point à la troisième
-  const n0 = C.s.faults.length; said3.length = 0;
-  t += 4000; v = 12; thr = 0.1; brk = 0;
-  tick(20 * 85 * 3 + 200);
+  // allure trop lente : 25 km/h en zone 50 sans raison -> remarques seulement, jamais de point (trafic inconnu)
+  const n0 = C.s.faults.length; said3.length = 0; lim3 = 50;
+  t += 4000; v = 25; thr = 0.1; brk = 0;
+  tick(20 * 95 * 3 + 200);
   const slowF = C.s.faults.slice(n0).filter((f) => /Allure trop lente/.test(f.label));
-  ok(said3.filter((x) => /plus vite|allure/.test(x)).length >= 2 && slowF.length === 1 && slowF[0].pts === 1, `allure trop lente : ${said3.length} remarque(s), ${slowF.length} faute à -1 (« ${said3[0]} »)`);
-  v = 25; tick(20 * 40);
-  ok(C.s.faults.slice(n0).filter((f) => /Allure/.test(f.label)).length === 1, '25 km/h en zone 30 : plus de remarque');
+  ok(said3.filter((x) => /plus vite|allure|rapprochez/.test(x)).length >= 2 && slowF.length === 0, `allure trop lente : ${said3.length} remarque(s), aucun point retiré (« ${said3[0]} »)`);
+  // derrière un camion au pas (5 km/h en zone 50) ou en zone 30 : rien
+  said3.length = 0; v = 5; tick(20 * 60);
+  lim3 = 30; v = 12; tick(20 * 60);
+  ok(!said3.some((x) => /plus vite|allure|rapprochez/.test(x)), 'au pas derrière un véhicule ou en zone 30 : aucune remarque');
+  lim3 = 50;
   const sc3 = checkScene(screen.autoecoleScene(C.view(), 512, 1024, {}), 512, 1024);
   ok(sc3.bad === 0 && sc3.texts.some((x) => /Subi/.test(x)), 'scène téléphone : choc subi affiché « Subi »');
   C.stop(t);
+}
+
+// ---------------------------------------------------------------- freinage d'urgence chronométré à la voix, frein à main
+{
+  const said4 = []; let pending = null, v = 50, brk = 0;
+  const st4 = () => ({ ...st(), speedKmh: v, brake: brk, limitKmh: 50 });
+  const D4 = new AutoEcole({ rnd: lcg(9), say: (x, u, o) => { said4.push(x); if (o && o.onStart) { pending = o.onStart; return 'deferred'; } } });
+  const tick = (n = 1) => { for (let i = 0; i < n; i++) { t += 50; truck.z -= v / 3.6 * 0.05; D4.tick(st4(), null, t); } };
+  D4.startLesson(st4(), t); D4.s.mode = 'examen'; tick(40);
+  D4.s.emergency.state = 'armed'; tick();
+  ok(D4.s.emergency.state === 'call' && /urgence/i.test(said4[said4.length - 1]), 'consigne envoyée à la voix : chrono pas encore lancé');
+  tick(60);   // 3 s d'attente (phrase précédente, synthèse) : ne compte pas
+  ok(D4.s.emergency.state === 'call', 'voix pas encore partie : toujours en attente');
+  pending(); tick(16);   // la voix commence ; réaction 0,8 s plus tard
+  brk = 1; while (v > 0) { v = Math.max(0, v - 0.45); tick(); } tick(5);
+  const R4 = D4.s.emergency.result;
+  ok(R4 && R4.react <= 1 && !D4.s.faults.some((f) => /réaction/.test(f.label)), `réaction chronométrée depuis la voix : ${R4 && R4.react} s, ${R4 && R4.dist} m`);
+  // arrêt final : rappel du frein à main à 6 s, pas de faute si on le serre avant 15 s
+  brk = 0; D4.s.parking = true; D4.s.parkSince = t; said4.length = 0; parkBrake = false;
+  tick(20 * 3);
+  ok(!said4.some((x) => /frein/i.test(x)) && D4.s, 'arrêté depuis 3 s sans frein à main : rien encore');
+  tick(20 * 4);
+  ok(said4.some((x) => /frein/i.test(x)) && !D4.s.faults.some((f) => /stationnement/.test(f.label)), `rappel à 6 s : « ${said4[said4.length - 1]} »`);
+  parkBrake = true; tick(40); parkBrake = false;
+  ok(!D4.s && D4.result && !D4.result.faults.some((f) => /stationnement/.test(f.label)), 'frein serré après le rappel : examen terminé sans faute');
 }
 
 // ---------------------------------------------------------------- amendes du jeu (feu rouge, contresens)
