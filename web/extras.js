@@ -110,6 +110,9 @@
     if (name === 'radar') for (const t of [0, 0.16, 0.32]) tone(1568, t, 0.12, 0.16);
     else if (name === 'alerte') { tone(880, 0, 0.22, 0.18); tone(659, 0.24, 0.32, 0.18); }
     else if (name === 'colis') { tone(784, 0, 0.5, 0.12); tone(1175, 0.14, 0.7, 0.1); }
+    else if (name === 'scan') tone(2794, 0, 0.11, 0.12);
+    else if (name === 'carton') { tone(96, 0, 0.25, 0.3); tone(180, 0, 0.08, 0.15); }
+    else if (name === 'portes' || name === 'claque') { tone(140, 0, 0.18, 0.25); tone(90, 0.03, 0.25, 0.2); }
   }
 
   // ---------------------------------------------------------------- messages

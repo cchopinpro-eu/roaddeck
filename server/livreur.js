@@ -8,8 +8,8 @@
 //   -> loading (guidage vers le dépôt, chargement : arrêt < 30 m + feux de détresse)
 //   -> route (guidage automatique vers chaque arrêt, livraison : arrêt < 30 m + feux de détresse)
 //   -> done (bilan : colis livrés, retards, dégâts, avis, gains, XP) -> idle
-// Lieux réels : dépôts des sociétés (idf-depots.json / carte générée), centres des villes, et adresses tirées sur les
-// rues du graphe. Créneaux horaires à l'heure du JEU ; colis urgents (créneau court), fragiles (abîmés par les freinages
+// Lieux réels : chargement sur un site de messagerie de la carte (La Poste, UPS, GEODIS...), livraisons aux commerces et
+// services réels de la carte ou à des particuliers dans la zone d'une ville du jeu (jamais un point de route au hasard). Créneaux horaires à l'heure du JEU ; colis urgents (créneau court), fragiles (abîmés par les freinages
 // brusques et les chocs) ; client absent (rare) : avis de passage. Sans canal « feux de détresse » : arrêt de 5 s.
 
 const U = require('./extras-util');
@@ -18,11 +18,14 @@ const CFG = {
   offerDelayS: [8, 25],      // attente entre deux propositions (s réelles), en service
   offerTtlS: 30,
   depotM: [200, 6000],       // dépôt à vol d'oiseau du camion
-  stopM: [500, 4500],        // arrêts à vol d'oiseau du dépôt
+  courierM: 20000,           // site de messagerie (La Poste, UPS...) : accepté jusqu'à cette distance s'il n'y en a pas plus près
+  stopM: [400, 6500],        // arrêts à vol d'oiseau du dépôt
   stopSpacingM: 300,         // écart minimal entre deux arrêts
-  maxTourM: 26000,           // longueur maximale de la tournée par la route (dépôt -> dernier arrêt)
+  homeP: 0.4,                // part des colis pour des particuliers (adresse dans une ville), le reste pour des commerces
+  maxTourM: 32000,           // longueur maximale de la tournée par la route (dépôt -> dernier arrêt)
   stopRadiusM: 30, stopKmh: 2, hazardHoldS: 1.2, noHazardStopS: 5,
-  loadS: 4,                  // chargement au dépôt (après l'arrêt validé)
+  loadS: 6,                  // chargement au dépôt (après l'arrêt validé) : loadS + loadPerParcelS par colis
+  loadPerParcelS: 1.5,
   doneS: 15,
   absentP: 0.08,             // client absent
   brakeMs2: 4.2, minKmhForG: 12, crashWear: 0.002,
@@ -58,6 +61,11 @@ const slot15 = (m) => Math.round(m / 15) * 15;
 
 // Lieux qui ne font pas un client ou un dépôt crédible (mairies, autoroutes, péages...)
 const okName = (n) => !!n && !/^(ville d[e']|mairie|h[ôo]tel de ville|commune|autoroute|aire d[e']|[ée]changeur|p[ée]age|parking|gare de p[ée]age)/i.test(String(n).trim());
+// Sites de messagerie : là où l'on charge les colis (La Poste, UPS, GEODIS... ; sociétés de transport de la carte Europe)
+const COURIER = /la poste|colissimo|chronopost|\bups\b|\bdhl\b|fedex|\bgls\b|\bdpd\b|geodis|on transport|\btnt\b|messagerie|logisti|posped|transinet|kurier|courier|spedition/i;
+// Pas de livraison de colis ici : forces de l'ordre, armée, gestionnaires de routes, chantiers, ateliers, usines
+const NO_PARCEL = /police|gendarmerie|minist[èe]re|d[ée]fense|sapeurs|pompiers|sanef|\bdir\b|autoroute|p[ée]age|vinci|eiffage|razel|calcia|ciment|carri[èe]re|derichebourg|sarp|\bedf\b|atelier|centre bus|centrale|nucl|propret[ée]|distributeur automatique/i;
+const parcelOk = (q) => q && q.kind === 'lieu' && okName(q.name) && !NO_PARCEL.test(q.name);
 
 class Livreur {
   /**
@@ -76,6 +84,8 @@ class Livreur {
     this.guidance = o.guidance || null;
     this.placesFn = o.places || (() => []);
     this.roadPointNear = o.roadPointNear || null;
+    this.homeAddressPoint = o.homeAddressPoint || null;
+    this.sitePointNear = o.sitePointNear || null;         // vtc.sitePointNear : arrêt dans la cour d'une société   // vtc.homeAddressPoint : adresses de particuliers dans les villes
     this.file = o.file || null;
     this.say = o.say || (() => {});
     this.sound = o.sound || (() => {});
@@ -242,57 +252,57 @@ class Livreur {
   }
   // Point de livraison au bord d'une rue locale (jamais sur l'autoroute ni la voie rapide qui longe le lieu) ; repli
   // sur la route la plus proche pour un lieu réel qui n'est desservi que par une grande route.
+  // Lieu réel (dépôt, commerce) : dans sa cour ou sur son parking si possible (vtc.sitePointNear)
+  _sitePt(x, z, maxD) {
+    if (this.sitePointNear) return this.sitePointNear(this.router, x, z, maxD);
+    return this._roadPt(x, z, maxD);
+  }
   _roadPt(x, z, maxD, strict = false) {
     if (!this.roadPointNear) return { x, z };
     return this.roadPointNear(this.router, x, z, maxD, true) || (strict ? null : this.roadPointNear(this.router, x, z, maxD));
-  }
-  // Adresse inventée : rue locale près d'une zone bâtie (router.randomAddressPoint), jamais en rase campagne ni sur un pont
-  _addrPt(from, dmin, dmax) {
-    const R = this.router;
-    if (!R) return null;
-    const q = R.randomAddressPoint ? R.randomAddressPoint(from.x, from.z, dmin, dmax, this.rnd) : R.randomRoadPoint && R.randomRoadPoint(from.x, from.z, dmin, dmax, this.rnd);
-    return q ? this._roadPt(q.x, q.z, 60, true) : null;
   }
   _recipient(kind) {
     const g = this.rnd() < 0.5 ? 'Mme' : 'M.';
     return `${g} ${U.pick(SURNAMES, this.rnd)}`;
   }
-  // Destination d'un colis : société réelle (lieu de la carte) ou adresse sur une rue du graphe
+  // Destination d'un colis : un commerce ou un service réel de la carte (pharmacie, supermarché, magasin, ferme...), ou un
+  // particulier à une adresse DANS une ville du jeu (vtc.homeAddressPoint). Jamais un point de route tiré au hasard.
   _dest(from, avoid) {
     const places = this.placesFn() || [];
-    const [dmin, dmax] = this.cfg.stopM;
     const far = (q) => avoid.every((a) => U.hyp(a, q) >= this.cfg.stopSpacingM);
-    for (let i = 0; i < 12; i++) {
-      if (this.rnd() < 0.35 && places.length) {
-        const ring = places.filter((q) => q.kind === 'lieu' && okName(q.name) && U.hyp(q, from) >= dmin && U.hyp(q, from) <= dmax && far(q));
-        if (!ring.length) continue;
-        const q = U.pick(ring, this.rnd);
-        const rp = this._roadPt(q.x, q.z, 400);
-        if (rp && far(rp)) return { name: q.name, x: U.round1(rp.x), z: U.round1(rp.z), city: q.city || '', business: true };
-      } else if (this.router && (this.router.randomAddressPoint || this.router.randomRoadPoint)) {
-        const rp = this._addrPt(from, dmin, dmax);
-        if (!rp || !far(rp)) continue;
-        const city = (places.cityName && places.cityName(rp.x, rp.z)) || '';
-        const num = 1 + Math.floor(this.rnd() * 140);
-        return { name: `${num} ${U.pick(STREETS, this.rnd)}${city ? `, ${city}` : ''}`, x: U.round1(rp.x), z: U.round1(rp.z), city, business: false };
+    for (let i = 0; i < 14; i++) {
+      // anneau autour du dépôt, élargi si la région est peu fournie
+      const [dmin, dmax] = i < 8 ? this.cfg.stopM : [250, this.cfg.stopM[1] * 1.6];
+      if (this.rnd() < this.cfg.homeP && this.homeAddressPoint) {
+        const rp = this.homeAddressPoint(this.router, places, from, dmin, dmax, this.rnd, far);
+        if (!rp) continue;
+        const num = 1 + Math.floor(this.rnd() * 90);
+        return { name: `${num} ${U.pick(STREETS, this.rnd)}${rp.city ? `, ${rp.city}` : ''}`, x: U.round1(rp.x), z: U.round1(rp.z), city: rp.city || '', business: false };
       }
+      const ring = places.filter((q) => parcelOk(q) && !COURIER.test(q.name) && U.hyp(q, from) >= dmin && U.hyp(q, from) <= dmax && far(q));
+      if (!ring.length) continue;
+      const q = U.pick(ring, this.rnd);
+      const rp = this._sitePt(q.x, q.z, 300);
+      // arrêt devant le lieu (150 m au plus) : pas de ferme ou de scierie livrée depuis la départementale
+      if (rp && U.hyp(rp, q) <= 150 && far(rp)) return { name: q.name, x: U.round1(rp.x), z: U.round1(rp.z), city: q.city || '', business: true };
     }
     return null;
   }
+  // Dépôt de la tournée : un site de messagerie réel (La Poste, UPS, GEODIS...) ; le plus proche s'il n'y en a pas dans
+  // l'anneau habituel. Sans site de messagerie dans la région : une autre société réelle, présentée comme le dépôt.
   _depot(pos) {
-    const places = (this.placesFn() || []).filter((q) => q.kind === 'lieu' && okName(q.name));
+    const places = (this.placesFn() || []).filter(parcelOk);
     const [a, b] = this.cfg.depotM;
-    let ring = places.filter((q) => { const d = U.hyp(q, pos); return d >= a && d <= b; });
+    const courier = places.filter((q) => COURIER.test(q.name));
+    let ring = courier.filter((q) => { const d = U.hyp(q, pos); return d >= a && d <= b; });
+    if (!ring.length) ring = courier.filter((q) => U.hyp(q, pos) <= this.cfg.courierM).sort((p, q) => U.hyp(p, pos) - U.hyp(q, pos)).slice(0, 3);
+    const isCourier = ring.length > 0;
+    if (!ring.length) ring = places.filter((q) => { const d = U.hyp(q, pos); return d >= a && d <= b; });
     if (!ring.length) ring = places.filter((q) => U.hyp(q, pos) <= b * 2);
     for (let i = 0; i < 8 && ring.length; i++) {
       const q = U.pick(ring, this.rnd);
-      const rp = this._roadPt(q.x, q.z, 500);
-      if (rp) return { name: q.name, x: U.round1(rp.x), z: U.round1(rp.z), city: q.city || '' };
-    }
-    // aucun dépôt connu : point de route au hasard, présenté comme une agence
-    if (this.router && (this.router.randomAddressPoint || this.router.randomRoadPoint)) {
-      const rp = this._addrPt(pos, a, b);
-      if (rp) { const city = ((this.placesFn() || []).cityName || (() => ''))(rp.x, rp.z) || ''; return { name: `Agence RoadDeck Colis${city ? ` ${city}` : ''}`, x: U.round1(rp.x), z: U.round1(rp.z), city }; }
+      const rp = this._sitePt(q.x, q.z, 300);
+      if (rp) return { name: q.name, x: U.round1(rp.x), z: U.round1(rp.z), city: q.city || '', courier: isCourier };
     }
     return null;
   }
@@ -313,7 +323,8 @@ class Livreur {
       while (left.length) { left.sort((a, b) => U.hyp(a, cur) - U.hyp(b, cur)); cur = left.shift(); order.push(cur); }
       // itinéraires : camion -> dépôt, puis dépôt -> arrêts
       const ap = this._route(st.pos, depot);
-      if (!ap || (attempt < 5 && ap.length > this.cfg.depotM[1] * 1.6)) continue;   // dépôt trop loin par la route
+      const apMax = depot.courier ? this.cfg.courierM * 1.6 : this.cfg.depotM[1] * 1.6;
+      if (!ap || (attempt < 5 && ap.length > apMax)) continue;   // dépôt trop loin par la route
       const legs = [];
       let ok = true, len = 0, time = 0, prev = depot;
       for (const d of order) { const r = this._route(prev, d); if (!r) { ok = false; break; } legs.push(r); len += r.length; time += r.timeS; prev = d; }
@@ -401,7 +412,7 @@ class Livreur {
     if (this.phase === 'route') this._watch(st, now);
     // chargement en cours (après l'arrêt au dépôt)
     if (t.loadedAt) {
-      if (now - t.loadedAt >= this.cfg.loadS * 1000) {
+      if (now - t.loadedAt >= (this.cfg.loadS + this.cfg.loadPerParcelS * t.parcels.length) * 1000) {
         t.loadedAt = 0;
         this.phase = 'route';
         t.si = 0;
@@ -418,8 +429,11 @@ class Livreur {
       if (this.phase === 'loading') {
         t.loadedAt = now;
         t.near = false; t.stopSince = 0; t.hazSince = 0; t.hint = 'loading';
-        this.sound('colis');
-        this._say(`Chargement de ${U.pluralVoix(t.parcels.length, 'colis', 'colis')}…`);
+        // portes arrière, un carton posé et scanné par colis, portes refermées (la voix du PC les joue à la suite)
+        this.sound('portes');
+        this._say(`Chargement de ${U.pluralVoix(t.parcels.length, 'colis', 'colis')}. Scannez et rangez.`);
+        for (const p of t.parcels) { this.sound('carton'); this.sound('scan'); }
+        this.sound('claque');
         this._changed('loading');
       } else this._deliver(st, now);
     }
@@ -504,6 +518,8 @@ class Livreur {
     const gt = nowGt(st);
     p.at = now;
     p.atGt = gt;
+    this.sound('portes');
+    this.sound('scan');
     if (p.absent) {
       p.state = 'absent';
       p.earned = U.round2(p.pay * PAY.absentPct);
@@ -532,7 +548,7 @@ class Livreur {
       parts.push(`Le client donne ${U.pluralVoix(stars, 'étoile', null, true)}.`);
       this._say(parts.join(' '));
     }
-    this.sound('colis');
+    this.sound('claque');
     s.done = true;
     t.lastDone = { parcel: p.id, state: p.state, stars: p.stars, earned: p.earned, review: p.review, at: now };
     this.log(`[LIVREUR] colis ${p.id} ${p.state} (${p.to}) : ${U.euros(p.earned)}${p.stars ? `, ${p.stars}★` : ''}`);

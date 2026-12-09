@@ -261,7 +261,9 @@ function holdStop(ms = 2500) {
 // Course complète : demande forcée, acceptation, chaque arrêt ; o.speed(s) vitesse ; o.onSick : arrêt d'urgence
 function runRide(req, o = {}) {
   while (vtc3.phase === 'done') step(500);
-  const r = vtc3.forceRequest(st(), t, req);
+  let r = vtc3.forceRequest(st(), t, req);
+  // aucune course possible là où la précédente s'est terminée : nouvel essai depuis le point de départ du test
+  if (!r.ok) { truck.x = START.x; truck.z = START.z; truck.v = 0; step(100); r = vtc3.forceRequest(st(), t, req); }
   if (!r.ok) return { err: r.error };
   if (o.onOffer) o.onOffer(vtc3.view(t));
   if (o.scene) scene3(`${o.scene}_demande`);
@@ -315,7 +317,9 @@ truck.x = START.x; truck.z = START.z; truck.v = 0;
 
 // client pressé : rapide puis lent
 {
-  const a = runRide({ kind: 'normal', profile: 'presse', incident: 'none' }, { scene: 'presse', speed: () => 12.5 });
+  limit = 130;   // course rapide sans excès de vitesse (la course tirée peut passer par une voie rapide)
+  const a = runRide({ kind: 'normal', profile: 'presse', incident: 'none' }, { scene: 'presse', speed: () => 22 });
+  limit = 50;
   const adjA = a.last && a.last.detail && a.last.detail.adj.map((x) => x.label).join(', ');
   ok(a.last && a.last.profile === 'presse' && /à l’heure/.test(adjA), `client pressé, course rapide : bonus (« ${adjA} », rapport ${a.last && a.last.clients[0].ratio}, ${JSON.stringify(a.last && a.last.ev)})`);
   const b = runRide({ kind: 'normal', profile: 'presse', incident: 'none' }, { speed: (s, ph) => (ph === 'ride' ? 4.5 : 12) });
@@ -496,7 +500,7 @@ truck.x = START.x; truck.z = START.z; truck.v = 0;
       return false;
     };
     let found = probe();
-    for (let k = 0; k < 15 && !found; k++) {
+    for (let k = 0; k < 40 && !found; k++) {
       if (vtc3.ride) vtc3.cancel(t);
       while (vtc3.phase === 'done') step(500);
       const r = vtc3.forceRequest(st(), t, { kind: 'normal', profile: 'classique', incident: 'none' });

@@ -206,8 +206,52 @@ function buildPlaces({ depots = [], cities = [], router = null } = {}) {
   }
   for (const c of cityList) out.push({ name: `Centre de ${names.cityShort(c.short || c.name)}`, kind: 'centre', x: c.x, z: c.z, city: c.short || c.name, tags: ['centre'] });
   out.cityName = cityName;
+  out.cities = cityList;
   out.router = router;
   return out;
+}
+
+// Point de livraison d'un site réel (société, commerce) : au plus près de son emplacement dans le jeu, y compris sur les
+// voies de sa cour ou de son parking (prefab), jamais sur une autoroute ou une voie rapide ; repli : rue locale.
+function sitePointNear(router, x, z, maxD = 300) {
+  if (!router || !router.ready) return null;
+  let best = null;
+  router._nearSegments(x, z, Math.min(maxD, 150), (a) => {
+    const e = router.ptEdge[a];
+    if (router.eFlags[e] & (2 | 8)) return;              // caché, non routier
+    const cls = router.eClass[e] || 4;
+    if (cls <= 2 || cls >= 6) return;                     // autoroute, voie rapide, ferry
+    const pr = router._project(a, x, z);
+    if (!best || pr.d < best.d) best = { x: pr.px, z: pr.pz, d: pr.d, cls, edge: e };
+  });
+  return best || roadPointNear(router, x, z, maxD, true);
+}
+
+// Adresse de particulier : point d'une rue locale DANS la zone d'une ville du jeu (cercles c.pts [x, z, r] des villes de
+// la carte, sinon 300 m autour du centre) : le bourg, jamais la campagne, un pont ou une voie rapide à côté. Distance à
+// p dans [dmin, dmax] ; accept(pt) : filtre de l'appelant (écart avec les autres arrêts). null si aucune ville ne
+// convient. Renvoie { x, z, city, edge, cls }.
+function homeAddressPoint(router, places, p, dmin, dmax, rnd = Math.random, accept = () => true) {
+  if (!router || !router.ready || !places) return null;
+  const zones = [];
+  for (const c of places.cities || []) {
+    const pts = c.pts && c.pts.length ? c.pts : [[c.x, c.z, 300]];
+    for (const z of pts) {
+      const r = Math.min(Math.max(+z[2] || 300, 120), 600);
+      const d = Math.hypot(z[0] - p.x, z[1] - p.z);
+      if (d + r >= dmin && d - r <= dmax) zones.push({ x: z[0], z: z[1], r, city: names.cityShort(c.short || c.name) });
+    }
+  }
+  for (let i = 0; i < 30 && zones.length; i++) {
+    const zn = zones[Math.floor(rnd() * zones.length)];
+    const a = rnd() * 2 * Math.PI, rr = Math.sqrt(rnd()) * zn.r * 0.85;
+    const rp = roadPointNear(router, zn.x + Math.cos(a) * rr, zn.z + Math.sin(a) * rr, 80, true);
+    if (!rp || Math.hypot(rp.x - zn.x, rp.z - zn.z) > zn.r) continue;
+    const d = Math.hypot(rp.x - p.x, rp.z - p.z);
+    if (d < dmin || d > dmax || !accept(rp)) continue;
+    return { x: rp.x, z: rp.z, city: zn.city, edge: rp.edge, cls: rp.cls };
+  }
+  return null;
 }
 const hasTag = (q, t) => !!(q && q.tags && q.tags.includes(t));
 
@@ -674,12 +718,10 @@ class Vtc {
         const rp = roadPointNear(router, q.x, q.z, 500, true) || roadPointNear(router, q.x, q.z, 500);
         if (rp) return { name: q.name, kind: q.kind, x: round1(rp.x), z: round1(rp.z), city: q.city || '', tags: q.tags || [] };
       } else {
-        // adresse inventée : rue locale près d'une zone bâtie (router.randomAddressPoint), jamais en rase campagne
-        const q = router.randomAddressPoint ? router.randomAddressPoint(p.x, p.z, dmin, dmax, this.rnd) : router.randomRoadPoint(p.x, p.z, dmin, dmax, this.rnd);
-        if (!q || (avoid && hyp(q, avoid) < 400)) continue;
-        const rp = roadPointNear(router, q.x, q.z, 60, true);
+        // adresse inventée : rue locale dans la zone d'une ville du jeu, jamais en rase campagne ni sur un pont
+        const rp = homeAddressPoint(router, places, p, dmin, dmax, this.rnd, (q) => !avoid || hyp(q, avoid) >= 400);
         if (!rp) continue;
-        const city = (places.cityName && places.cityName(rp.x, rp.z)) || '';
+        const city = rp.city || (places.cityName && places.cityName(rp.x, rp.z)) || '';
         const num = 1 + Math.floor(this.rnd() * 120);
         const street = pick(STREETS, this.rnd);
         return { name: `${num} ${street}${city ? ', ' + city : ''}`, kind: 'adresse', x: round1(rp.x), z: round1(rp.z), city, tags: [] };
@@ -1792,4 +1834,4 @@ class Vtc {
 // déposés dans server/sounds/vtc/)
 const { synth: synthSound, soundFiles } = require('./vtcsounds');
 
-module.exports = { Vtc, BRAND, CFG, FARE, SURGE, CHALLENGES, buildPlaces, roadPointNear, placeWeight, fareOf, rateRide, commentFor, surgeAt, euros, eurosVoice, hhmm, synthSound, soundFiles, dayKey };
+module.exports = { Vtc, BRAND, CFG, FARE, SURGE, CHALLENGES, buildPlaces, roadPointNear, placeWeight, fareOf, rateRide, commentFor, surgeAt, euros, eurosVoice, hhmm, synthSound, soundFiles, dayKey, homeAddressPoint, sitePointNear };

@@ -3,6 +3,23 @@
 Les paquets de chaque version sont sur la page des
 [versions](https://github.com/cchopinpro-eu/roaddeck/releases) (empreinte SHA-256 publiée à côté).
 
+## 1.4.2
+
+### Livreur
+
+- **Chargement dans un vrai centre de tri** : la tournée part d'un site de messagerie de la carte (La Poste, plateforme
+  La Poste PPDC, UPS, GEODIS, On Transport...), le plus proche s'il n'y en a pas à côté. Plus de chargement chez un
+  gestionnaire d'autoroute ou au commissariat.
+- **Livraisons à de vrais lieux** : chaque colis va soit à un commerce ou un service réel de la carte (pharmacie,
+  supermarché, magasin, ferme...), avec l'arrêt dans sa cour ou sur son parking ; soit à un particulier, dans une rue
+  **à l'intérieur d'une ville**. Plus aucune adresse tirée au hasard sur une route de campagne.
+- **Chargement et livraison qu'on entend** : portes arrière qui s'ouvrent, un carton posé et un bip de scanner par
+  colis, portes qui se referment ; à chaque livraison, portes, scan, avis du client, portes.
+
+### VTC
+
+- Les adresses inventées des clients sont elles aussi tirées dans les villes.
+
 ## 1.4.1
 
 ### Corrections
