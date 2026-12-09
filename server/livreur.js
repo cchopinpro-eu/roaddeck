@@ -240,9 +240,18 @@ class Livreur {
   _route(a, b) {
     try { const r = this.router.route({ x: a.x, z: a.z, hd: a.hd }, { x: b.x, z: b.z }); return r && r.ok ? r : null; } catch { return null; }
   }
-  _roadPt(x, z, maxD) {
-    if (this.roadPointNear) return this.roadPointNear(this.router, x, z, maxD);
-    return { x, z };
+  // Point de livraison au bord d'une rue locale (jamais sur l'autoroute ni la voie rapide qui longe le lieu) ; repli
+  // sur la route la plus proche pour un lieu réel qui n'est desservi que par une grande route.
+  _roadPt(x, z, maxD, strict = false) {
+    if (!this.roadPointNear) return { x, z };
+    return this.roadPointNear(this.router, x, z, maxD, true) || (strict ? null : this.roadPointNear(this.router, x, z, maxD));
+  }
+  // Adresse inventée : rue locale près d'une zone bâtie (router.randomAddressPoint), jamais en rase campagne ni sur un pont
+  _addrPt(from, dmin, dmax) {
+    const R = this.router;
+    if (!R) return null;
+    const q = R.randomAddressPoint ? R.randomAddressPoint(from.x, from.z, dmin, dmax, this.rnd) : R.randomRoadPoint && R.randomRoadPoint(from.x, from.z, dmin, dmax, this.rnd);
+    return q ? this._roadPt(q.x, q.z, 60, true) : null;
   }
   _recipient(kind) {
     const g = this.rnd() < 0.5 ? 'Mme' : 'M.';
@@ -260,10 +269,8 @@ class Livreur {
         const q = U.pick(ring, this.rnd);
         const rp = this._roadPt(q.x, q.z, 400);
         if (rp && far(rp)) return { name: q.name, x: U.round1(rp.x), z: U.round1(rp.z), city: q.city || '', business: true };
-      } else if (this.router && this.router.randomRoadPoint) {
-        const q = this.router.randomRoadPoint(from.x, from.z, dmin, dmax, this.rnd);
-        if (!q) continue;
-        const rp = this._roadPt(q.x, q.z, 150);
+      } else if (this.router && (this.router.randomAddressPoint || this.router.randomRoadPoint)) {
+        const rp = this._addrPt(from, dmin, dmax);
         if (!rp || !far(rp)) continue;
         const city = (places.cityName && places.cityName(rp.x, rp.z)) || '';
         const num = 1 + Math.floor(this.rnd() * 140);
@@ -283,9 +290,8 @@ class Livreur {
       if (rp) return { name: q.name, x: U.round1(rp.x), z: U.round1(rp.z), city: q.city || '' };
     }
     // aucun dépôt connu : point de route au hasard, présenté comme une agence
-    if (this.router && this.router.randomRoadPoint) {
-      const q = this.router.randomRoadPoint(pos.x, pos.z, a, b, this.rnd);
-      const rp = q && this._roadPt(q.x, q.z, 200);
+    if (this.router && (this.router.randomAddressPoint || this.router.randomRoadPoint)) {
+      const rp = this._addrPt(pos, a, b);
       if (rp) { const city = ((this.placesFn() || []).cityName || (() => ''))(rp.x, rp.z) || ''; return { name: `Agence RoadDeck Colis${city ? ` ${city}` : ''}`, x: U.round1(rp.x), z: U.round1(rp.z), city }; }
     }
     return null;

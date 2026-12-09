@@ -159,5 +159,33 @@ if (absIdx >= 0 && absIdx < 2) {
 } else ok(absIdx >= 0, `client absent tiré (colis ${absIdx + 1}, non joué au-delà du deuxième arrêt)`);
 ok(L.cancel(t).ok && L.phase === 'done' && L.last.cancelled === 'annulée' && L.last.xp === 0, 'tournée annulée : pas d’XP');
 
+// ------------------------------------------------------------------ adresses habitées (pas en rase campagne ni sur un pont)
+{
+  const R = new Router();
+  R.load(mapdata.graphBuffer('idf'));
+  const rndA = lcg(5);
+  const check = (label) => {
+    let n = 0, bad = 0, near = 0;
+    for (let i = 0; i < 300; i++) {
+      const q = R.randomAddressPoint(0, 0, 0, Infinity, rndA);
+      if (!q) continue;
+      const rp = roadPointNear(R, q.x, q.z, 60, true);
+      if (!rp) continue;
+      n++;
+      if (rp.cls <= 2 || rp.cls >= 6 || R.eFlags[rp.edge] & (1 | 2 | 8)) bad++;
+      if (R.areaList && R.areaList.length && R.areaDistance(rp.x, rp.z, 80) <= 80) near++;
+    }
+    return { n, bad, near };
+  };
+  const a0 = check('sans zones');
+  ok(a0.n >= 250 && a0.bad === 0, `sans zones bâties : ${a0.n} adresses, toutes sur une rue locale (${a0.bad} hors)`);
+  const za = R.setAreas(mapdata.areas('idf'));
+  if (za) {
+    const a1 = check('zones');
+    ok(a1.n >= 250 && a1.bad === 0 && a1.near === a1.n, `avec ${za} zones bâties : ${a1.n} adresses, ${a1.near} à moins de 80 m d'une zone, ${a1.bad} hors rue locale`);
+  } else console.log('(areas.json absent : node tools/build-map.js --areas-only)');
+  ok(R.setAreas([[0, 0, 10, 0, 10, 10, 0, 10]]) === 1 && R.areaDistance(5, 5) === 0 && Math.abs(R.areaDistance(15, 5) - 5) < 1e-9 && R.areaDistance(500, 5) === Infinity, 'distance à une zone : dedans 0, à côté 5 m, loin Infinity');
+}
+
 try { fs.unlinkSync(tmp); } catch {}
 finish();

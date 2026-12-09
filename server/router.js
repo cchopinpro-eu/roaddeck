@@ -1608,6 +1608,94 @@ class Router {
     return out;
   }
 
+  // Zones bâties de la carte (polygones [x, z, x, z...] des « zones de carte » du jeu : lotissements, parkings,
+  // cours d'entreprise ; data/map/<monde>/areas.json) : servent à placer les adresses de livraison / VTC près des
+  // bâtiments plutôt qu'au milieu d'une route de campagne ou d'un pont. Renvoie le nombre de zones.
+  setAreas(list) {
+    const AC = 250;
+    this.areaGrid = new Map();
+    this.areaList = [];
+    this.areaCell = AC;
+    for (const p of Array.isArray(list) ? list : []) {
+      if (!Array.isArray(p) || p.length < 6) continue;
+      let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+      for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); z0 = Math.min(z0, p[i + 1]); z1 = Math.max(z1, p[i + 1]); }
+      const id = this.areaList.length;
+      this.areaList.push({ p, bb: [x0, z0, x1, z1] });
+      for (let cx = Math.floor(x0 / AC); cx <= Math.floor(x1 / AC); cx++) {
+        for (let cz = Math.floor(z0 / AC); cz <= Math.floor(z1 / AC); cz++) {
+          const k = `${cx}_${cz}`;
+          let a = this.areaGrid.get(k);
+          if (!a) this.areaGrid.set(k, (a = []));
+          a.push(id);
+        }
+      }
+    }
+    return this.areaList.length;
+  }
+
+  // Distance (m) de (x, z) à la zone bâtie la plus proche : 0 dedans, Infinity au-delà de maxD ou sans zones
+  areaDistance(x, z, maxD = 100) {
+    if (!this.areaList || !this.areaList.length) return Infinity;
+    const AC = this.areaCell, seen = new Set();
+    let best = Infinity;
+    for (let cx = Math.floor((x - maxD) / AC); cx <= Math.floor((x + maxD) / AC); cx++) {
+      for (let cz = Math.floor((z - maxD) / AC); cz <= Math.floor((z + maxD) / AC); cz++) {
+        for (const id of this.areaGrid.get(`${cx}_${cz}`) || []) {
+          if (seen.has(id)) continue;
+          seen.add(id);
+          const { p, bb } = this.areaList[id];
+          if (x < bb[0] - maxD || x > bb[2] + maxD || z < bb[1] - maxD || z > bb[3] + maxD) continue;
+          let inside = false;
+          for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+            const xi = p[i], zi = p[i + 1], xj = p[j], zj = p[j + 1];
+            if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+            const dx = xi - xj, dz = zi - zj, L = dx * dx + dz * dz;
+            const t = L ? Math.max(0, Math.min(1, ((x - xj) * dx + (z - zj) * dz) / L)) : 0;
+            best = Math.min(best, Math.hypot(x - xj - t * dx, z - zj - t * dz));
+          }
+          if (inside) return 0;
+        }
+      }
+    }
+    return best <= maxD ? best : Infinity;
+  }
+
+  // Nombre de carrefours (prefabs, hors simples passages) à moins de r mètres : repli « quartier » sans zones bâties
+  junctionsNear(x, z, r = 300) {
+    const ids = new Set();
+    this._nearSegments(x, z, r, (a) => {
+      const e = this.ptEdge[a];
+      if (!(this.eFlags[e] & 1) || (this.passPrefabs && this.passPrefabs.has(this.ePrefab[e]))) return;
+      ids.add(this.ePrefab[e]);
+    });
+    return ids.size;
+  }
+
+  // Adresse plausible (livraison, client VTC) : point d'une rue locale (classe 3 à 5 : ni autoroute ni voie rapide ;
+  // pas un prefab ni un pont-passage, pas une voie non routière) près d'une zone bâtie (ADDR_AREA_M), ou, si la carte
+  // n'a pas de zones (générée avant areas.json), dans un quartier dense en carrefours. Distance au point (x, z) dans
+  // [dmin, dmax]. null si rien ne convient.
+  randomAddressPoint(x, z, dmin, dmax, rnd = Math.random) {
+    if (!this.ready) return null;
+    const ADDR_AREA_M = 60;
+    const hasAreas = !!(this.areaList && this.areaList.length);
+    for (let tries = 0; tries < 3000; tries++) {
+      const e = Math.floor(rnd() * this.E);
+      if (this.eFlags[e] & (1 | 2 | 8) || this.eFrom[e] < 0 || this.eLen[e] < 30) continue;
+      const cls = this.eClass[e] || 4;
+      if (cls <= 2 || cls >= 6) continue;
+      const c = this.pCount[e];
+      const a = this.pStart[e] + Math.min(c - 1, Math.floor(rnd() * c));
+      const px = this.P[2 * a], pz = this.P[2 * a + 1];
+      const d = Math.hypot(px - x, pz - z);
+      if (d < dmin || d > dmax) continue;
+      const ok = hasAreas ? this.areaDistance(px, pz, ADDR_AREA_M) <= ADDR_AREA_M : this.junctionsNear(px, pz, 300) >= 4;
+      if (ok) return { x: px, z: pz, edge: e, cls };
+    }
+    return null;
+  }
+
   // Point de route aléatoire à une distance donnée (démo)
   randomRoadPoint(x, z, dmin, dmax, rnd = Math.random) {
     for (let tries = 0; tries < 400; tries++) {

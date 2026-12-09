@@ -110,7 +110,7 @@ function driveRoute(speedFn = () => 13, onStep) {
   const r = guidance.route;
   const pts = r.pts, cum = r.cum, L = r.length;
   let s = 0, i = 0, n = 0;
-  while (s < L - 6 && n++ < 20000) {
+  while (s < L - 6 && n++ < 80000) {
     // vitesse visée, atteinte en douceur (1,5 m/s² au plus), ralentissement avant le bout de l'itinéraire
     const want = Math.min(speedFn(s), Math.sqrt(2 * 1.5 * Math.max(0, L - 6 - s)) + 1);
     const v = truck.v + clamp(want - truck.v, -0.15, 0.15);

@@ -989,6 +989,8 @@ function main() {
     require('./map-style/build').build({ raw, g, dir, world, viewCls: displayClasses(raw), prefabKind, log });
     const cities = buildCities(raw);
     fs.writeFileSync(path.join(dir, 'cities.json'), JSON.stringify({ world, cities }, null, 0));
+    // zones bâties (zones de carte du jeu) : adresses de livraison / VTC près des bâtiments (router.setAreas)
+    writeAreas(raw, dir, world);
     const depots = buildDepots(raw, world, cities);
     allDepots.push(...depots);
     const pres = buildPresence(g, dir);
@@ -1022,7 +1024,28 @@ function main() {
   log(`terminé : ${worlds.map((w) => w.id).join(', ')} -> ${OUT}`);
 }
 
-try { main(); } catch (e) {
+// Zones bâties d'un monde -> <monde>/areas.json : { world, areas: [[x, z, x, z, ...], ...] } (polygones des zones de
+// carte du jeu, au décimètre). Lues par mapdata.areas() puis router.setAreas() (adresses près des bâtiments).
+function writeAreas(raw, dir, world) {
+  const r1 = (v) => Math.round(v * 10) / 10;
+  const areas = (raw.areas || []).map((a) => a.slice(3).map(r1)).filter((p) => p.length >= 6);
+  fs.writeFileSync(path.join(dir, 'areas.json'), JSON.stringify({ world, areas }));
+  return areas.length;
+}
+
+// node tools/build-map.js --areas-only : écrit seulement areas.json de chaque monde déjà généré, depuis les exports
+// bruts en cache (pas de nouvelle extraction ni de graphe : quelques secondes, possible pendant une partie)
+function areasOnly() {
+  const ids = fs.existsSync(RAW) ? fs.readdirSync(RAW).filter((f) => f.endsWith('.raw.json')).map((f) => f.slice(0, -9)) : [];
+  for (const world of ids) {
+    const dir = path.join(OUT, world);
+    if (!fs.existsSync(path.join(dir, 'graph.bin'))) continue;
+    const raw = JSON.parse(fs.readFileSync(path.join(RAW, `${world}.raw.json`), 'utf8'));
+    log(`${world} : ${writeAreas(raw, dir, world)} zones bâties -> ${path.join(dir, 'areas.json')}`);
+  }
+}
+
+try { if (process.argv.includes('--areas-only')) areasOnly(); else main(); } catch (e) {
   console.error(`ERREUR : ${e.message}`);
   if (PROGRESS) console.log('@@progress ' + JSON.stringify({ step: 'error', pct: 0, detail: e.message, code: e.code || 'ERROR' }));
   process.exitCode = e.code === 'NOGAME' ? 4 : 1;

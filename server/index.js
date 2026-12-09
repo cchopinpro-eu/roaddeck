@@ -350,6 +350,9 @@ let graphWorld = null;
 // sinon extraction du mod (server/tools/extract-cities.py -> server/data/cities-idf.json)
 function loadCities() {
   if (GRAPH_SRC === 'local') {
+    // zones bâties : adresses de livraison / VTC près des bâtiments (router.randomAddressPoint)
+    const na = router.setAreas(mapdata.areas());
+    console.log(na ? `[GPS] ${na} zones bâties pour les adresses (carte ${mapdata.world})` : `[GPS] pas de zones bâties (carte à régénérer) : adresses dans les quartiers denses`);
     const list = mapdata.cities();
     const n = list.length ? router.setCities(list) : 0;
     if (n) { console.log(`[GPS] ${n} villes pour les directions (carte ${mapdata.world})`); return; }

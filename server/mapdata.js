@@ -156,6 +156,11 @@ class MapData {
     if (!w) return [];
     try { return names.fixCities(JSON.parse(fs.readFileSync(path.join(MAP_DIR, w.cities.file), 'utf8')).cities || []); } catch { return []; }
   }
+  // Zones bâties (polygones [x, z, ...]) : <monde>/areas.json, écrit par tools/build-map.js ; [] sur une carte plus ancienne
+  areas(id = this.world) {
+    if (!this.byId || !this.byId.has(id)) return [];
+    try { return JSON.parse(fs.readFileSync(path.join(MAP_DIR, id, 'areas.json'), 'utf8')).areas || []; } catch { return []; }
+  }
   depots() {
     try { return names.fixDepots(JSON.parse(fs.readFileSync(path.join(MAP_DIR, 'depots.json'), 'utf8')).depots || []); } catch { return []; }
   }
