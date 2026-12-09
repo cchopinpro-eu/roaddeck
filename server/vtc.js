@@ -155,7 +155,8 @@ function pickW(items, wf, rnd) {
 // ------------------------------------------------------------------ lieux
 // Point au bord d'une route praticable du graphe, près de (x, z) : arête de route (pas un prefab, pas une voie non
 // routière ni un ferry), classe 2 à 5 de préférence (pas d'arrêt sur l'autoroute), à moins de maxD mètres.
-function roadPointNear(router, x, z, maxD = 500) {
+// local = true : rues locales seulement (classe 3 à 5 : jamais d'adresse sur une autoroute ni une voie rapide).
+function roadPointNear(router, x, z, maxD = 500, local = false) {
   if (!router || !router.ready) return null;
   let best = null;
   for (const radius of [120, 300, maxD]) {
@@ -164,6 +165,7 @@ function roadPointNear(router, x, z, maxD = 500) {
       if (router.eFlags[e] & (1 | 2 | 8)) return;          // prefab, caché, non routier
       const cls = router.eClass[e] || 4;
       if (cls >= 6) return;                                // voie non routière, ferry
+      if (local && cls <= 2) return;                       // adresse : ni autoroute ni voie rapide
       if (router.eLen[e] < 25) return;
       const pr = router._project(a, x, z);
       if (pr.d > radius) return;
@@ -668,12 +670,14 @@ class Vtc {
       if (tryReal || i >= 3 || !router || o.only) {
         if (!ring.length) break;
         const q = pickW(ring, wf, this.rnd) || ring[0];
-        const rp = roadPointNear(router, q.x, q.z, 500);
+        // rue locale de préférence (pas l'autoroute ni la voie rapide qui longe le lieu), sinon la route la plus proche
+        const rp = roadPointNear(router, q.x, q.z, 500, true) || roadPointNear(router, q.x, q.z, 500);
         if (rp) return { name: q.name, kind: q.kind, x: round1(rp.x), z: round1(rp.z), city: q.city || '', tags: q.tags || [] };
       } else {
-        const q = router.randomRoadPoint(p.x, p.z, dmin, dmax, this.rnd);
+        // adresse inventée : rue locale près d'une zone bâtie (router.randomAddressPoint), jamais en rase campagne
+        const q = router.randomAddressPoint ? router.randomAddressPoint(p.x, p.z, dmin, dmax, this.rnd) : router.randomRoadPoint(p.x, p.z, dmin, dmax, this.rnd);
         if (!q || (avoid && hyp(q, avoid) < 400)) continue;
-        const rp = roadPointNear(router, q.x, q.z, 200);
+        const rp = roadPointNear(router, q.x, q.z, 60, true);
         if (!rp) continue;
         const city = (places.cityName && places.cityName(rp.x, rp.z)) || '';
         const num = 1 + Math.floor(this.rnd() * 120);
