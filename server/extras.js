@@ -130,7 +130,7 @@ function init(d) {
     onChange: (v) => broadcastView('carnet', v), log: D.log,
   });
   livreur = new Livreur({
-    router: D.router, guidance: D.guidance, places: D.places, roadPointNear: D.roadPointNear, file: filePath('livreur.json'),
+    router: D.router, guidance: D.guidance, places: D.places, roadPointNear: D.roadPointNear, homeAddressPoint: require('./vtc').homeAddressPoint, sitePointNear: require('./vtc').sitePointNear, file: filePath('livreur.json'),
     say: sayFor('livreur'), sound: soundFor('livreur'), onChange: (v) => broadcastView('livreur', v), log: D.log,
     busy: () => vtcBusy() || !!(autoecole && autoecole.s),
     onTour: (r) => {

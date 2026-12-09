@@ -9,7 +9,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { Livreur, LEVELS } = require('../livreur');
-const { buildPlaces, roadPointNear } = require('../vtc');
+const { buildPlaces, roadPointNear, homeAddressPoint, sitePointNear } = require('../vtc');
 const screen = require('../extras-screen');
 
 let fails = 0;
@@ -56,7 +56,7 @@ const START = { x: -797.9, z: 508.3 };   // Vincennes
 const tmp = path.join(os.tmpdir(), `roaddeck-livreur-test-${process.pid}.json`);
 const said = [], sounds = [], tours = [];
 let t = Date.UTC(2026, 11, 6, 9, 0, 0), vtcBusy = false;
-const L = new Livreur({ router, guidance, places: () => places, roadPointNear, file: tmp, rnd: lcg(7), say: (s) => said.push(s), sound: (k) => sounds.push(k), onTour: (r) => tours.push(r), busy: () => vtcBusy, cfg: { offerDelayS: [2, 3] } });
+const L = new Livreur({ router, guidance, places: () => places, roadPointNear, homeAddressPoint, sitePointNear, file: tmp, rnd: lcg(7), say: (s) => said.push(s), sound: (k) => sounds.push(k), onTour: (r) => tours.push(r), busy: () => vtcBusy, cfg: { offerDelayS: [2, 3] } });
 const truck = { x: START.x, z: START.z, hd: 0, v: 0 };
 let hazard = false, gameMin = 2 * 1440 + 9 * 60, wearC = 0.01;
 const st = () => ({ mode: 'live', paused: false, pos: { x: truck.x, y: 0, z: truck.z, hd: truck.hd }, speedKmh: truck.v * 3.6, limitKmh: 50, hazard, hazardKnown: true, gameTime: gameMin, timeScale: 19, wear: { cabin: wearC, chassis: 0.01 } });
@@ -93,6 +93,14 @@ for (let k = 0; k < 100 && L.phase === 'idle'; k++) step(100);
 const v1 = L.view(t);
 ok(L.phase === 'offer' && v1.offer && v1.offer.parcels.length >= 3 && v1.offer.estimate > 10, `tournée proposée : ${v1.offer && `${v1.offer.parcels.length} colis depuis ${v1.offer.depot.name}, ${v1.offer.lengthM} m, ${v1.offer.estimate} €`}`);
 ok(v1.offer && v1.offer.stops.every((s) => s.name && !/^(ville de|mairie|autoroute)/i.test(s.name)) && !/^(ville de|mairie)/i.test(v1.offer.depot.name), `lieux crédibles : ${v1.offer && v1.offer.stops.map((s) => s.name).join(' | ')}`);
+ok(v1.offer && /la poste|ups|geodis|on transport|chronopost|dhl|dpd|gls/i.test(v1.offer.depot.name), `dépôt = site de messagerie : ${v1.offer && v1.offer.depot.name}`);
+{
+  // arrêts : commerce réel à 150 m au plus de son emplacement, ou adresse de particulier dans la zone d'une ville
+  const zoneOk = (s) => (places.cities || []).some((c) => (c.pts && c.pts.length ? c.pts : [[c.x, c.z, 300]]).some((z) => Math.hypot(z[0] - s.x, z[1] - s.z) <= Math.min(Math.max(+z[2] || 300, 120), 600)));
+  const siteOk = (s) => places.some((q) => q.kind === 'lieu' && q.name === s.name && Math.hypot(q.x - s.x, q.z - s.z) <= 150);
+  const bad = L.offer ? L.offer.tour.stops.map((s) => s.pt).filter((s) => !siteOk(s) && !zoneOk(s)) : [true];
+  ok(bad.length === 0, `arrêts devant un lieu réel ou dans une ville (${bad.map((s) => s.name).join(', ') || 'tous'})`);
+}
 ok(v1.offer && v1.offer.parcels.every((p) => p.slot && p.slotLabel), `créneaux à l'heure du jeu : ${v1.offer && v1.offer.parcels.map((p) => `${p.kindLabel} ${p.slotLabel}`).join(', ')}`);
 ok(sounds.includes('colis') && /Nouvelle tournée/.test(said[said.length - 1]) && !/\d/.test(said[said.length - 1]), `annonce (sans chiffres) : « ${said[said.length - 1]} »`);
 let sc = checkScene(screen.livreurScene(v1, 512, 1024, {}), 512, 1024);
@@ -117,9 +125,14 @@ ok(L.accept(offer.id, t).ok && L.phase === 'loading' && guidance.active && guida
 driveRoute(() => 12);
 for (let k = 0; k < 15; k++) { truck.v = 0; step(100); }
 ok(L.view(t).tour.hint === 'hazard' && L.phase === 'loading', 'au dépôt sans feux de détresse : indice « warnings »');
+const snd0 = sounds.length;
 stopAndHazard();
 ok(L.view(t).tour.step === 'loading', 'chargement en cours');
-for (let k = 0; k < 50; k++) step(100);
+{
+  const seq = sounds.slice(snd0).join(' ');
+  ok(seq === 'portes carton scan carton scan carton scan carton scan claque', `chargement : portes, carton + scan par colis, portes (${seq})`);
+}
+for (let k = 0; k < 140; k++) step(100);   // chargement : 6 s + 1,5 s par colis
 ok(L.phase === 'route' && L.tour.parcels.every((p) => p.state === 'aboard') && guidance.dest && guidance.dest.source === 'livreur' && /Colis 1\/4/.test(guidance.dest.name), `colis chargés, guidage vers ${guidance.dest && guidance.dest.name}`);
 ok(/Colis chargés. Premier arrêt/.test(said.join(' | ')) && /fragile/.test(said[said.length - 1]), `annonce du premier arrêt : « ${said[said.length - 1]} »`);
 sc = checkScene(screen.livreurScene(L.view(t), 512, 1024, { snap: guidance.snapshot(), gameTime: gameMin }), 512, 1024);
