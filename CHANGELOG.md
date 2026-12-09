@@ -3,6 +3,22 @@
 Les paquets de chaque version sont sur la page des
 [versions](https://github.com/cchopinpro-eu/roaddeck/releases) (empreinte SHA-256 publiée à côté).
 
+## 1.5.0
+
+### Auto-école
+
+- **Un choc n'est plus éliminatoire quand on le subit** : RoadDeck lit la vitesse au moment du choc (toutes les 50 ms)
+  pour savoir qui a percuté qui. Percuté par l'arrière ou à l'arrêt : aucune faute, noté « Subi », même si vous rouliez
+  lentement. Choc à l'avant ou en marche arrière : toujours éliminatoire. Simple frottement : « léger contact » (- 3).
+- **Feux rouges et contresens relevés** grâce aux amendes du jeu, transmises par le plugin de télémétrie : éliminatoires
+  à l'examen, simple remarque en leçon. Bande d'arrêt d'urgence et feux éteints aussi. Les amendes arrivent dans le
+  carnet de bord avec leur libellé en français.
+- **Allure** : rond-point traversé au pas sans raison (« hésitation », - 1) ; remarque quand on roule longtemps bien
+  sous la limite sur une voie dégagée (- 1 seulement à la troisième).
+- **Voix de l'examinateur** plus naturelle en option (voix Microsoft en ligne, si le paquet Python `edge-tts` et
+  ffmpeg sont installés ; repli automatique sur Piper sans réseau). Voir docs/autoecole.md.
+- Nouveau guide pour les créateurs de vidéos : docs/guide-createur-examen-permis.md.
+
 ## 1.4.2
 
 ### Livreur

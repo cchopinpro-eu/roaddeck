@@ -180,10 +180,12 @@ class Carnet {
       if (T.stopSince && now - T.stopSince >= this.cfg.stopEndS * 1000) this._endTrip(T.stopSince, 'arrêt');
       else if (T.engineOffSince && T.stopSince && now - T.engineOffSince >= this.cfg.engineOffS * 1000) this._endTrip(T.stopSince, 'moteur coupé');
     }
-    // amende transmise par la télémétrie (champ « fine » : { amount, offence }), si un plugin la fournit un jour
-    if (s.fine && s.fine.id && s.fine.id !== this.lastFine) {
+    // amende du jeu (champ « fine » : { id = compteur du plugin, offence, label, amount }). La première vue sert de
+    // référence (amende déjà comptée avant un redémarrage du serveur) ; un id qui change = nouvelle amende.
+    if (this.lastFine === undefined) this.lastFine = (s.fine && s.fine.id) || 0;
+    else if (s.fine && s.fine.id && s.fine.id !== this.lastFine) {
       this.lastFine = s.fine.id;
-      this.add({ type: 'amende', label: String(s.fine.offence || 'Amende'), amount: U.round2(+s.fine.amount || 0), place: this.placeName(pos.x, pos.z) }, { infractions: 1, income: -(+s.fine.amount || 0) });
+      this.add({ type: 'amende', label: String(s.fine.label || s.fine.offence || 'Amende'), amount: U.round2(+s.fine.amount || 0), place: this.placeName(pos.x, pos.z) }, { infractions: 1, income: -(+s.fine.amount || 0) });
     }
     this.last = { x: pos.x, z: pos.z, at: now, t: now, fuel };
     if (this.trip && now - this.beatAt > 2000) { this.beatAt = now; this._changed('tick'); }

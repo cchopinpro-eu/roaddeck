@@ -126,8 +126,21 @@ function normalize(p, m) {
       special: !!job.sp, market: str(job.mkt),
       cargoDamage: Math.max(num(job.cd), num(trl.cd)),
     },
+    // dernière amende du jeu (événement player.fined) ; id = compteur du plugin, augmente à chaque amende
+    fine: p.fine && num(p.fine.n) > 0
+      ? { id: num(p.fine.n), offence: str(p.fine.offence), amount: num(p.fine.amount), label: fineLabel(str(p.fine.offence)) }
+      : null,
   };
 }
+
+// Libellés français des infractions du jeu (SDK : fine.offence)
+const FINE_LABELS = {
+  crash: 'Accident', avoid_sleeping: 'Conduite sans repos', wrong_way: 'Sens interdit', speeding_camera: 'Radar',
+  no_lights: 'Feux éteints', red_signal: 'Feu rouge grillé', speeding: 'Excès de vitesse', avoid_weighing: 'Pesée évitée',
+  illegal_trailer: 'Remorque interdite', avoid_inspection: 'Contrôle évité', illegal_border_crossing: 'Passage de frontière illégal',
+  hard_shoulder_violation: 'Bande d’arrêt d’urgence', damaged_vehicle_usage: 'Véhicule endommagé', generic: 'Amende',
+};
+function fineLabel(o) { return FINE_LABELS[o] || (o ? `Amende (${o})` : 'Amende'); }
 
 function currentPacket() {
   return mode === 'live' ? lastLivePacket : demoPacket;
