@@ -33,7 +33,7 @@ const MAX = CAT.reduce((s, c) => s + c.max, 0);   // 31
 const PASS = 20;
 
 const CFG = {
-  speedTol: 3, speedBig: 10, speedElim: 25, speedHoldS: 2,
+  speedTol: 5, speedTolHigh: 7, speedBig: 10, speedElim: 25, speedHoldS: 3,   // tolérance : 5 km/h jusqu'à 50, 7 au-delà (écart de compteur, sortie de virage)
   accelMs2: 3.0, brakeMs2: 4.5, minKmhForG: 10,
   roundKmh: 35, turnKmh: 35,
   blinkBeforeM: 90, blinkAfterM: 25, roundAfterM: 90,
@@ -41,12 +41,12 @@ const CFG = {
   crashWear: 0.002, crashBigWear: 0.015, crashJudgeMs: 600,
   pushMs2: 5, hitMs2: 5, hitBrakingMs2: 11,
   roundSlowKmh: 12, roundStopKmh: 4,
-  slowRatio: 0.6, slowMinLim: 30, slowHoldS: 25, slowClearM: 100, slowGapS: 60, slowFaultAfter: 3,
+  slowRatio: 0.6, slowMinRatio: 0.3, slowMinLim: 50, slowHoldS: 25, slowClearM: 100, slowGapS: 90,
   turnDeg: 55, turnWindowM: 45, turnMaxKmh: 45, blinkMemoS: 10,
   remarkGapS: 6, praiseGapS: 25, tipEveryS: 100,
   examLegM: [800, 2200], examMinMan: 4, examMaxM: 9000, examTimeS: 1500,
-  emergencyMinKmh: 40, emergencyAfterS: 90, emergencyClearM: 150, decelOn: 2.5,
-  parkS: 60,
+  emergencyMinKmh: 40, emergencyAfterS: 90, emergencyClearM: 150, emergencyCallMaxS: 6, decelOn: 2.5,
+  parkS: 60, parkBrakeRemindS: 6, parkBrakeFaultS: 15,
 };
 const LINES = {
   hello_lecon: ['Bonjour ! Nous commençons la leçon. Quand vous êtes prêt, démarrez en douceur.', 'Bonjour, installez-vous. On y va quand vous voulez, tranquillement.'],
@@ -83,6 +83,7 @@ const LINES = {
   emergency: ['Freinage d’urgence, maintenant !', 'Stop ! Freinage d’urgence !'],
   leg: ['Très bien, on continue. Suivez le guidage.', 'Parfait. Prochaine étape, suivez le GPS.'],
   park: ['Nous arrivons. Arrêtez-vous sur le côté et serrez le frein de stationnement.'],
+  park_brake: ['Serrez le frein de stationnement, s’il vous plaît.', 'Le frein à main, s’il vous plaît.'],
 };
 
 const fill = (t, o) => String(t).replace(/\{(\w+)\}/g, (_, k) => (o[k] != null ? o[k] : ''));
@@ -211,7 +212,7 @@ class AutoEcole {
   }
   emergency(now = Date.now()) {
     if (!this.s) return { ok: false, error: 'aucune séance en cours' };
-    if (this.s.emergency.state === 'run' || this.s.emergency.state === 'armed') return { ok: false, error: 'exercice déjà en cours' };
+    if (this.s.emergency.state === 'run' || this.s.emergency.state === 'call' || this.s.emergency.state === 'armed') return { ok: false, error: 'exercice déjà en cours' };
     this.s.emergency = { state: 'armed', wanted: true, armedAt: now };
     this._changed('emergency');
     return { ok: true };
@@ -297,8 +298,9 @@ class AutoEcole {
   _speed(st, v, now) {
     const S = this.s, O = S.over, lim = st.limitKmh || 0;
     const over = lim > 0 ? v - lim : 0;
-    const lvl = over > this.cfg.speedElim ? 3 : over > this.cfg.speedBig ? 2 : over > this.cfg.speedTol ? 1 : 0;
-    if (!lvl) { if (over < this.cfg.speedTol - 1) O.level = 0; O.since = 0; return; }
+    const tol = lim > 50 ? this.cfg.speedTolHigh : this.cfg.speedTol;
+    const lvl = over > this.cfg.speedElim ? 3 : over > this.cfg.speedBig ? 2 : over > tol ? 1 : 0;
+    if (!lvl) { if (over < tol - 1) O.level = 0; O.since = 0; return; }
     if (!O.since) O.since = now;
     if (lvl > O.level && now - O.since >= this.cfg.speedHoldS * 1000) {
       O.level = lvl;
@@ -314,26 +316,25 @@ class AutoEcole {
     while (S.vHist.length > 2 && now - S.vHist[0][0] > 600) S.vHist.shift();
     const [t0, v0] = S.vHist[0];
     const dt = (now - t0) / 1000;
-    if (S.emergency.state === 'run' || S.emergency.state === 'resume') return;
+    if (S.emergency.state === 'run' || S.emergency.state === 'call' || S.emergency.state === 'resume') return;
     if (dt >= 0.35 && now - S.lastG > 3000 && Math.max(v0 * 3.6, v) > this.cfg.minKmhForG) {
       const a = (v / 3.6 - v0) / dt;
       if (a <= -this.cfg.brakeMs2) { S.lastG = now; this._fault('maitrise', 'Freinage brusque', 1, { line: 'brake' }); }
       else if (a >= this.cfg.accelMs2) { S.lastG = now; this._fault('maitrise', 'Accélération brusque', 1, { line: 'accel' }); }
     }
   }
-  // Allure trop lente : bien en dessous de la limite (< 60 %), sans freiner, loin de toute manœuvre, pendant 25 s.
-  // Le trafic devant n'est pas connu : simple remarque, et 1 point seulement après trois remarques.
+  // Allure trop lente : entre 30 et 60 % de la limite (50 km/h ou plus), sans freiner ni s'arrêter, loin de toute
+  // manœuvre, pendant 25 s. Le trafic devant n'est pas connu (camion, bouchon) : simple remarque, jamais de point.
   _slow(st, v, gd, now) {
     const S = this.s, W = S.slow, C = this.cfg, lim = st.limitKmh || 0;
     let near = false;
     if (gd && this.guidance && this.guidance.route) { const m = this.guidance.route.maneuvers[gd.ni]; near = !!m && m.type !== 'arrive' && m.s - gd.s < C.slowClearM; }
-    const busy = S.parking || S.emergency.state === 'run' || (S.emergency.resumeUntil && now < S.emergency.resumeUntil + 10000);
-    if (lim < C.slowMinLim || v < 5 || v > lim * C.slowRatio || (st.brake || 0) > 0.05 || near || busy) { W.since = 0; return; }
+    const busy = S.parking || S.emergency.state === 'run' || S.emergency.state === 'call' || (S.emergency.resumeUntil && now < S.emergency.resumeUntil + 10000);
+    if (lim < C.slowMinLim || v < lim * C.slowMinRatio || v > lim * C.slowRatio || (st.brake || 0) > 0.05 || near || busy) { W.since = 0; return; }
     if (!W.since) W.since = now;
     if (now - W.since < C.slowHoldS * 1000 || now - W.lastAt < C.slowGapS * 1000) return;
     W.lastAt = now; W.since = 0; W.n++;
-    if (W.n >= C.slowFaultAfter && !W.faulted) { W.faulted = true; this._fault('comportement', `Allure trop lente (${Math.round(v)} km/h pour ${lim})`, 1, { line: 'slow', fill: { lim: U.nombre(lim) } }); }
-    else this._remark('slow', { lim: U.nombre(lim) });
+    this._remark('slow', { lim: U.nombre(lim) });
   }
 
   // Choc : l'usure cabine + châssis augmente d'un coup. Le jugement attend crashJudgeMs pour voir l'effet du choc sur la
@@ -524,19 +525,28 @@ class AutoEcole {
       const nextMan = gd && g.route.maneuvers[gd.ni];
       const clear = !nextMan || nextMan.type === 'arrive' ? (gd ? gd.rem > 250 : true) : nextMan.s - gd.s > this.cfg.emergencyClearM;
       if (!clear) return;
-      Object.assign(E, { state: 'run', t0: now, v0: v, x0: st.pos.x, z0: st.pos.z, dist: 0, react: null, last: { x: st.pos.x, z: st.pos.z }, vPrev: v, tPrev: now });
-      S.lastRemarkAt = 0;
-      this._remark('emergency', {}, true);
-      this.sound('alerte');
-      this._changed('emergency');
+      // La consigne passe avant tout le reste (bip puis voix, file vidée) et le chrono ne part qu'au moment où la voix
+      // commence vraiment : une phrase en attente ou une synthèse lente ne compte jamais dans le temps de réaction.
+      E.state = 'call'; E.callAt = now;
+      const text = this.pick('emergency', LINES.emergency);
+      S.lastRemarkAt = now;
+      this.sound('alerte', { now: true });
+      const r = this.say(text, true, { now: true, onStart: () => this._emergencyGo(this._now || Date.now(), text) });
+      if (r !== 'deferred') this._emergencyGo(now, text);
       return;
+    }
+    // voix jamais partie (erreur de lecture) : l'exercice démarre quand même, l'écran affiche la consigne
+    if (E.state === 'call' && now - E.callAt > this.cfg.emergencyCallMaxS * 1000) this._emergencyGo(now, this.pick('emergency', LINES.emergency));
+    if (E.state === 'run' && E.init) {
+      Object.assign(E, { init: false, v0: Math.max(v, E.v0 || 0), x0: st.pos.x, z0: st.pos.z, dist: 0, last: { x: st.pos.x, z: st.pos.z }, vPrev: v, tPrev: now });
+      if (E.v0 < 5) { E.state = 'armed'; return; }   // déjà arrêté avant la consigne : l'exercice sera refait plus loin
     }
     if (E.state === 'run') {
       E.dist += U.hyp(st.pos, E.last);
       E.last = { x: st.pos.x, z: st.pos.z };
       const dt = (now - E.tPrev) / 1000;
       const decel = dt > 0 ? (E.vPrev - v) / 3.6 / dt : 0;
-      if (E.react == null && (st.brake > 0.5 || decel >= this.cfg.decelOn) && now > E.t0) E.react = (now - E.t0) / 1000;
+      if (E.react == null && (st.brake > 0.5 || decel >= this.cfg.decelOn)) E.react = Math.max(0, (now - E.t0) / 1000);
       E.vPrev = v; E.tPrev = now;
       if (v < 2 || now - E.t0 > 15000) {
         const v0 = E.v0 / 3.6;
@@ -545,11 +555,11 @@ class AutoEcole {
         E.state = 'done';
         E.result = { v0: Math.round(E.v0), react: U.round1(react), dist: Math.round(E.dist), theo: Math.round(theo) };
         let lost = 0;
-        if (react > 1.8) { lost += 2; this._fault('freinage', `Temps de réaction trop long (${U.round1(react)} s)`, 2); }
-        else if (react > 1.2) { lost += 1; this._fault('freinage', `Temps de réaction un peu long (${U.round1(react)} s)`, 1); }
+        if (react > 2.5) { lost += 2; this._fault('freinage', `Temps de réaction trop long (${U.round1(react)} s)`, 2); }
+        else if (react > 1.5) { lost += 1; this._fault('freinage', `Temps de réaction un peu long (${U.round1(react)} s)`, 1); }
         if (E.dist > theo * 1.4) { lost += 2; this._fault('freinage', `Distance d’arrêt trop longue (${Math.round(E.dist)} m)`, 2); }
         else if (E.dist > theo * 1.15) { lost += 1; this._fault('freinage', `Distance d’arrêt un peu longue (${Math.round(E.dist)} m)`, 1); }
-        const msg = lost === 0 ? `Très bien : arrêt en ${U.nombre(E.dist)} mètres. Reprenez la route quand vous êtes prêt.` : `Arrêt en ${U.nombre(E.dist)} mètres${react > 1.2 ? ', réaction un peu tardive' : ''}. Reprenez la route quand vous êtes prêt.`;
+        const msg = lost === 0 ? `Très bien : arrêt en ${U.nombre(E.dist)} mètres. Reprenez la route quand vous êtes prêt.` : `Arrêt en ${U.nombre(E.dist)} mètres${react > 1.5 ? ', réaction un peu tardive' : ''}. Reprenez la route quand vous êtes prêt.`;
         S.lastRemarkAt = 0;
         this.say(msg, false);
         S.remark = { text: msg, at: now, key: 'emergency_done' };
@@ -561,16 +571,29 @@ class AutoEcole {
     if (E.state === 'done' && E.resumeUntil && now < E.resumeUntil) S.vHist = [];
   }
 
+  // Début réel de l'exercice : la consigne vient d'être prononcée (ou affichée si la voix du PC est coupée)
+  _emergencyGo(t, text) {
+    const S = this.s, E = S && S.emergency;
+    if (!E || E.state !== 'call') return;
+    Object.assign(E, { state: 'run', t0: t, init: true, react: null });
+    S.remark = { text, at: t, key: 'emergency' };
+    this._changed('emergency');
+  }
+
   _examFlow(st, v, gd, now) {
     const S = this.s, g = this.guidance;
     if (now - S.startAt > this.cfg.examTimeS * 1000) { this.say('Le temps de l’examen est écoulé. Nous nous arrêtons ici.'); this._finish(now, 'temps écoulé'); return; }
     if (S.parking) {
-      if (v < 1 && (st.parkBrake || now - S.parkSince > 8000)) { if (!S.parkStop) S.parkStop = now; }
-      else S.parkStop = 0;
-      if (S.parkStop && now - S.parkStop > 1500) {
-        if (!st.parkBrake) this._fault('maitrise', 'Frein de stationnement non serré à l’arrêt', 1);
+      // Arrêté : 1,5 s après le frein serré, c'est fini. Sans frein : rappel à 6 s, faute seulement à 15 s d'arrêt.
+      if (v < 1) { if (!S.parkStop) S.parkStop = now; }
+      else { S.parkStop = 0; S.parkWarned = false; }
+      const held = S.parkStop ? now - S.parkStop : 0;
+      if (S.parkStop && st.parkBrake) { if (held > 1500) this._finish(now, null); }
+      else if (S.parkStop && held > this.cfg.parkBrakeFaultS * 1000) {
+        this._fault('maitrise', 'Frein de stationnement non serré à l’arrêt', 1);
         this._finish(now, null);
-      } else if (now - S.parkSince > this.cfg.parkS * 1000) this._finish(now, null);
+      } else if (S.parkStop && held > this.cfg.parkBrakeRemindS * 1000 && !S.parkWarned) { S.parkWarned = true; this._remark('park_brake', {}, true); }
+      else if (!S.parkStop && now - S.parkSince > this.cfg.parkS * 1000) this._finish(now, null);
       return;
     }
     const L = S.legs[S.leg];

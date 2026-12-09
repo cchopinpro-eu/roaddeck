@@ -174,23 +174,40 @@ class PcVoice {
   // Son court (WAV PCM 16 bits : sonnerie, portière), dans la même file d'attente ; urgent : avant les annonces en
   // attente ; opts.keep : protégé comme une réplique de client (porte -> « Bonjour ! » -> consigne du GPS) ;
   // opts.after : silence en plus après ce son, en ms (portière ouverte : le client monte avant la fermeture)
+  // opts.now : alarme immédiate (consigne de freinage d'urgence) : tout le reste est coupé, protégé ou non
   sound(file, urgent, opts = {}) {
     if (!this.active || !this.isLive() || !file) return false;
     const after = Math.max(0, Math.min(3000, Math.round(+opts.after || 0)));
-    const job = { text: `[son] ${path.basename(file)}`, file: this.prepare(file), keep: !!opts.keep, after };
+    const job = { text: `[son] ${path.basename(file)}`, file: this.prepare(file), keep: !!opts.keep, now: !!opts.now, after };
     job.file.catch(() => {});
-    if (urgent) this.queue.unshift(job); else this.queue.push(job);
+    if (opts.now) { this.cutExcept((j) => j.now); this.queue.unshift(job); }
+    else if (urgent) this.queue.unshift(job); else this.queue.push(job);
     this.pump();
     return true;
   }
 
   speak(text, urgent, opts = {}) {
-    // urgent : coupe et efface tout, SAUF les éléments protégés (portière et répliques du client), qui passent avant
-    if (urgent) this.interrupt(false);
+    // urgent : coupe et efface tout, SAUF les éléments protégés (portière et répliques du client), qui passent avant ;
+    // opts.now : coupe aussi les éléments protégés (seule une alarme « now » déjà lancée passe avant)
+    if (opts.now) this.cutExcept((j) => j.now);
+    else if (urgent) this.interrupt(false);
     const voice = opts.voice && this.tts.voices && this.tts.voices.has && this.tts.voices.has(opts.voice) ? opts.voice : undefined;
-    const job = { text, file: this.tts.synth(text, voice).then((f) => this.prepare(f, opts.rate)), keep: !!opts.keep };
+    const job = { text, file: this.tts.synth(text, voice).then((f) => this.prepare(f, opts.rate)), keep: !!opts.keep, now: !!opts.now, onStart: opts.onStart };
     job.file.catch(() => {});
     this.queue.push(job);
+    this.pump();
+  }
+
+  // Coupe et efface tout sauf ce que keep() garde (phrase en cours comprise)
+  cutExcept(keep) {
+    this.queue = this.queue.filter(keep);
+    if (this.cur && !keep(this.cur)) {
+      this.token++;
+      clearTimeout(this.timer);
+      try { this.player.stop(); } catch {}
+      this.cur = null;
+      if (this.wake) { const w = this.wake; this.wake = null; w(); }
+    }
     this.pump();
   }
 
@@ -226,6 +243,7 @@ class PcVoice {
     job.file
       .then(async ({ file, ms }) => {
         if (!mine()) return;
+        if (job.onStart) { try { job.onStart(); } catch {} }
         await this.player.play(file);
         if (!mine()) return;
         if (this.trace) this.trace(job.text, ms, job.after || 0);
