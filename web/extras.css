@@ -201,6 +201,7 @@ body[data-view="livreur"] .view-livreur, body[data-view="autoecole"] .view-autoe
 .rdx-fault:first-child { border-top: 0; }
 .rdx-fault b { flex: none; width: 54px; color: var(--warn); font-weight: 780; }
 .rdx-fault.elim b { color: var(--danger); }
+.rdx-fault.info b { color: var(--ok); }
 .rdx-fault span { flex: 1; min-width: 0; }
 .rdx-fault small { color: var(--text-3); white-space: nowrap; }
 .rdx-verdict { display: grid; gap: 2px; padding: 18px 20px; border-radius: var(--r-l); background: var(--s2); border: 1px solid var(--hair); }

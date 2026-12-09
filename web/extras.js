@@ -419,20 +419,20 @@
         ${!S2.started ? `<div class="rdx-hint">${S2.mode === 'examen' ? 'Démarrez quand vous êtes prêt : le GPS vous guide.' : 'Démarrez quand vous êtes prêt.'}</div>` : ''}
         ${S2.remark ? `<div class="rdx-quote"><small>${S2.mode === 'examen' ? 'L’examinateur' : 'Le moniteur'}</small><b>« ${esc(S2.remark.text)} »</b></div>` : ''}
         ${emHtml}${legs}
-        <div class="rdx-faults" data-scroll="faults">${S2.faults.map((f) => `<div class="rdx-fault ${f.elim ? 'elim' : ''}"><b>${f.elim ? 'Élim.' : `−${f.pts}`}</b><span>${esc(f.label)}</span><small>il y a ${mmss(f.ago)}</small></div>`).join('') || '<div class="rdx-muted">Aucune faute pour l’instant.</div>'}</div>
+        <div class="rdx-faults" data-scroll="faults">${S2.faults.map((f) => `<div class="rdx-fault ${f.elim ? 'elim' : f.info ? 'info' : ''}"><b>${f.elim ? 'Élim.' : f.info ? 'Subi' : `−${f.pts}`}</b><span>${esc(f.label)}</span><small>il y a ${mmss(f.ago)}</small></div>`).join('') || '<div class="rdx-muted">Aucune faute pour l’instant.</div>'}</div>
         <div class="rdx-btns">${S2.mode === 'examen' ? '<button class="btn" data-a="nav">Voir le parcours</button>' : `<button class="btn" data-a="freinage"${em.state === 'armed' || em.state === 'run' ? ' disabled' : ''}>Exercice de freinage</button>`}<button class="btn danger" data-a="stop">${S2.mode === 'examen' ? 'Abandonner l’examen' : 'Terminer la leçon'}</button></div></div>`;
     } else if (R) {
       const exam = R.mode === 'examen';
       const cls = !exam ? '' : R.verdict === 'Reçu' ? 'ok' : R.verdict === 'Ajourné' ? 'bad' : 'warn';
-      stage = `<div class="rdx-ride"><div class="rdx-verdict ${cls}"><small>${exam ? 'Résultat de l’examen' : 'Bilan de la leçon'}</small><b>${exam ? esc(R.verdict) : `${R.score} / ${R.max}`}</b><span>${exam ? `${R.score} / ${R.max} points${R.elim ? ' · faute éliminatoire' : ''}` : `${R.faults.length} faute${R.faults.length > 1 ? 's' : ''} · ${n1(R.km)} km`}</span></div>
+      stage = `<div class="rdx-ride"><div class="rdx-verdict ${cls}"><small>${exam ? 'Résultat de l’examen' : 'Bilan de la leçon'}</small><b>${exam ? esc(R.verdict) : `${R.score} / ${R.max}`}</b><span>${exam ? `${R.score} / ${R.max} points${R.elim ? ' · faute éliminatoire' : ''}` : `${R.faults.filter((f) => !f.info).length} faute${R.faults.filter((f) => !f.info).length > 1 ? 's' : ''} · ${n1(R.km)} km`}</span></div>
         ${catsHtml(R.cats || [])}
         ${(R.advice || []).length ? `<div class="rdx-advice">${R.advice.map((a) => `<div>${esc(a)}</div>`).join('')}</div>` : ''}
         ${R.emergency ? `<p class="rdx-muted">Freinage d’urgence : ${R.emergency.dist} m depuis ${R.emergency.v0} km/h, réaction ${n1(R.emergency.react)} s (référence ${R.emergency.theo} m).</p>` : ''}
-        <div class="rdx-faults">${(R.faults || []).map((f) => `<div class="rdx-fault ${f.elim ? 'elim' : ''}"><b>${f.elim ? 'Élim.' : `−${f.pts}`}</b><span>${esc(f.label)}</span></div>`).join('')}</div>
+        <div class="rdx-faults">${(R.faults || []).map((f) => `<div class="rdx-fault ${f.elim ? 'elim' : f.info ? 'info' : ''}"><b>${f.elim ? 'Élim.' : f.info ? 'Subi' : `−${f.pts}`}</b><span>${esc(f.label)}</span></div>`).join('')}</div>
         <div class="rdx-btns"><button class="btn" data-a="fermer">Fermer</button><button class="btn primary" data-a="${exam ? 'examen' : 'lecon'}">${exam ? 'Repasser l’examen' : 'Nouvelle leçon'}</button></div></div>`;
     } else {
       stage = `<div class="rdx-choose">
-        <div class="rdx-choice"><span class="app-ico big c-clock">${ico('school')}</span><h3>Leçon de conduite</h3><p>Roulez librement : le moniteur commente clignotants, vitesse, feux, souplesse et ronds-points. Exercice de freinage d’urgence à la demande.</p><button class="btn primary" data-a="lecon">Commencer la leçon</button></div>
+        <div class="rdx-choice"><span class="app-ico big c-clock">${ico('school')}</span><h3>Leçon de conduite</h3><p>Roulez librement : le moniteur commente clignotants, vitesse, feux, feux rouges, souplesse et ronds-points. Exercice de freinage d’urgence à la demande.</p><button class="btn primary" data-a="lecon">Commencer la leçon</button></div>
         <div class="rdx-choice"><span class="app-ico big c-drive">${ico('flag')}</span><h3>Examen du permis</h3><p>Un parcours de 3 à 9 km autour de vous, guidé par le GPS, avec freinage d’urgence et arrêt final. Reçu à partir de ${v.pass} points sur ${v.max}, sans faute éliminatoire.</p><button class="btn primary" data-a="examen">Passer l’examen</button></div>
         <p class="rdx-muted">Non évalué : ${esc((v.notEvaluated || []).join(' · ').toLowerCase())}.</p></div>`;
     }

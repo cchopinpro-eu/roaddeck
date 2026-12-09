@@ -197,7 +197,7 @@ function autoecoleScene(v, W = 512, H = 1008, x = {}) {
     }
     for (const it of (res.faults || []).slice(0, 4)) {
       if (yy + 44 * k > bottom - 16 * k) break;
-      out.push(T(it.elim ? p.dangerTx : p.warnTx, 30 * k, 8, 'l', IX, yy, IW, 44 * k, `${it.elim ? 'Élim.' : `−${it.pts}`} · ${it.label}`));
+      out.push(T(it.elim ? p.dangerTx : it.info ? p.okTx : p.warnTx, 30 * k, 8, 'l', IX, yy, IW, 44 * k, `${it.elim ? 'Élim.' : it.info ? 'Subi' : `−${it.pts}`} · ${it.label}`));
       yy += 46 * k;
     }
     return f.end();
@@ -246,8 +246,8 @@ function autoecoleScene(v, W = 512, H = 1008, x = {}) {
   if (!S.faults.length) out.push(T(p.okTx, 30 * k, 8, 'l', IX, yy, IW, 44 * k, 'Aucune faute'));
   for (const fl of S.faults) {
     if (yy + 46 * k > bottom - 8 * k) break;
-    const tag = fl.elim ? 'Élim.' : `−${fl.pts}`, tw2 = textW(tag, 30 * k) + 14 * k;
-    out.push(T(fl.elim ? p.dangerTx : p.warnTx, 30 * k, 8, 'l', IX, yy, tw2, 44 * k, tag));
+    const tag = fl.elim ? 'Élim.' : fl.info ? 'Subi' : `−${fl.pts}`, tw2 = textW(tag, 30 * k) + 14 * k;
+    out.push(T(fl.elim ? p.dangerTx : fl.info ? p.okTx : p.warnTx, 30 * k, 8, 'l', IX, yy, tw2, 44 * k, tag));
     out.push(T(p.tx, 30 * k, 6, 'l', IX + tw2, yy, IW - tw2, 44 * k, oneLine(fl.label)));
     yy += 48 * k;
   }

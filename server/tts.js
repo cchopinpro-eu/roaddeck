@@ -8,6 +8,10 @@
 // chargé qu'une fois, une phrase prend ~0,1 s. Le modèle de la voix active reste ouvert ; les
 // autres (écoute des voix) sont fermés après une minute sans usage. Changer de voix relance Piper.
 // Les WAV sont gardés en cache disque, un dossier par voix (les annonces se répètent).
+//
+// Voix « en ligne » facultatives (examinateur de l'auto-école) : voix neuronales Microsoft Edge via le paquet Python
+// edge-tts (pip install edge-tts, API non officielle, internet obligatoire) + ffmpeg pour le WAV. Présentes seulement si
+// les deux sont installés ; pas de réseau -> repli automatique sur la voix Piper indiquée (fallback).
 
 const fs = require('fs');
 const path = require('path');
@@ -42,6 +46,12 @@ const KNOWN = {
 // Locuteurs de fr_FR-mls-medium retenus pour les clients VTC (server/vtcprofiles.js) : genre mesuré (hauteur F0)
 for (const n of [13658, 3060, 6381, 11875, 13611, 12899, 10620]) KNOWN[`fr_FR-mls-medium#${n}`] = `MLS ${n}, femme`;
 for (const n of [5525, 4699, 2825, 753, 10065, 1817]) KNOWN[`fr_FR-mls-medium#${n}`] = `MLS ${n}, homme`;
+
+// Voix en ligne connues : id RoadDeck -> voix Edge, diction et voix Piper de repli
+const CLOUD = {
+  'edge#fr-FR-HenriNeural': { voice: 'fr-FR-HenriNeural', label: 'Henri (Microsoft, en ligne), homme', rate: '-6%', pitch: '-2Hz', fallback: 'fr_FR-tom-medium' },
+  'edge#fr-FR-DeniseNeural': { voice: 'fr-FR-DeniseNeural', label: 'Denise (Microsoft, en ligne), femme', rate: '-6%', pitch: '+0Hz', fallback: 'fr_FR-siwis-medium' },
+};
 
 const safeDir = (id) => id.replace(/[^A-Za-z0-9_.-]+/g, '_');
 const ascii = (s) => s.replace(/[\u007f-￿]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
@@ -119,8 +129,56 @@ class Engine {
   }
 }
 
+// Voix en ligne : un processus edge-tts par phrase (MP3), converti en WAV mono 24 kHz par ffmpeg ; deux à la fois
+class CloudEngine {
+  constructor(py, ffmpeg, c) { this.py = py; this.ffmpeg = ffmpeg; this.c = c; this.queue = []; this.running = 0; this.last = Date.now(); }
+  params() { return { edge: this.c.voice, rate: this.c.rate, pitch: this.c.pitch }; }
+  start() {}
+  stop() {}
+  get busy() { return this.queue.length + this.running; }
+  exec(exe, args, ms) {
+    return new Promise((resolve, reject) => {
+      const p = spawn(exe, args, { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+      let err = '';
+      p.stderr.on('data', (d) => { err += d; });
+      const timer = setTimeout(() => { try { p.kill(); } catch {} reject(new Error(`${path.basename(exe)} ne répond pas`)); }, ms);
+      p.on('error', (e) => { clearTimeout(timer); reject(e); });
+      p.on('exit', (code) => { clearTimeout(timer); if (code === 0) resolve(); else reject(new Error(`${path.basename(exe)} : ${err.trim().split(/\r?\n/).pop() || code}`)); });
+    });
+  }
+  async once(text, out) {
+    const mp3 = out.replace(/\.wav$/, '.mp3');
+    try {
+      await this.exec(this.py, ['-m', 'edge_tts', '--voice', this.c.voice, `--rate=${this.c.rate}`, `--pitch=${this.c.pitch}`, '--text', text, '--write-media', mp3], 15000);
+      await this.exec(this.ffmpeg, ['-y', '-loglevel', 'error', '-i', mp3, '-ac', '1', '-ar', '24000', '-c:a', 'pcm_s16le', out], 15000);
+    } finally { try { fs.unlinkSync(mp3); } catch {} }
+  }
+  run(text, _speakerId, out) {
+    this.last = Date.now();
+    return new Promise((resolve, reject) => { this.queue.push({ text, out, resolve, reject }); this.pump(); });
+  }
+  pump() {
+    while (this.running < 2 && this.queue.length) {
+      const j = this.queue.shift();
+      this.running++;
+      this.once(j.text, j.out).then(j.resolve, j.reject).finally(() => { this.running--; this.pump(); });
+    }
+  }
+}
+
+// edge-tts et ffmpeg installés ? (python : ROADDECK_PYTHON, sinon py puis python ; ffmpeg : ROADDECK_FFMPEG ou PATH)
+function findCloudTools() {
+  if (process.env.ROADDECK_NO_CLOUD_VOICE === '1') return null;
+  const { spawnSync } = require('child_process');
+  const ok = (exe, args) => { try { return spawnSync(exe, args, { windowsHide: true, timeout: 8000 }).status === 0; } catch { return false; } };
+  const py = [process.env.ROADDECK_PYTHON, 'py', 'python'].filter(Boolean).find((p) => ok(p, ['-c', 'import edge_tts']));
+  if (!py) return null;
+  const ff = [process.env.ROADDECK_FFMPEG, 'ffmpeg'].filter(Boolean).find((f) => ok(f, ['-version']));
+  return ff ? { py, ffmpeg: ff } : null;
+}
+
 class Tts {
-  constructor(cacheDir, preferred) {
+  constructor(cacheDir, preferred, o = {}) {
     this.cacheDir = cacheDir;
     this.exe = path.join(ROOT, 'piper', 'piper.exe');
     this.vdir = path.join(ROOT, 'voices');
@@ -130,6 +188,7 @@ class Tts {
     this.voice = null;
     this.stats = { generated: 0, cached: 0, errors: 0, lastMs: 0 };
     this.scan();
+    this.scanCloud(o.cloud);
     this.voice = this.voices.has(preferred) ? preferred : (this.voices.has(DEFAULT_VOICE) ? DEFAULT_VOICE : (this.voices.keys().next().value || null));
     if (this.voice) fs.mkdirSync(cacheDir, { recursive: true });
     this.reaper = setInterval(() => this.reap(), 15000);
@@ -172,6 +231,15 @@ class Tts {
     } catch {}
   }
 
+  // Voix en ligne (jamais voix active par défaut) ; o.cloud : outils imposés (tests) ou false pour aucune
+  scanCloud(tools) {
+    const t = tools === false ? null : tools || findCloudTools();
+    if (!t) return;
+    for (const [id, c] of Object.entries(CLOUD)) {
+      this.voices.set(id, { id, model: id, base: 'edge', cloud: true, py: t.py, ffmpeg: t.ffmpeg, c, speaker: null, speakerId: null, speakers: 1, label: c.label, quality: 'en ligne', sampleRate: 24000, license: 'service Microsoft Edge', dataset: '', fallback: c.fallback });
+    }
+  }
+
   get available() { return !!this.voice; }
 
   list() {
@@ -188,7 +256,7 @@ class Tts {
 
   engine(v) {
     let e = this.engines.get(v.model);
-    if (!e) { e = new Engine(this.exe, v.model, v.cfg); this.engines.set(v.model, e); }
+    if (!e) { e = v.cloud ? new CloudEngine(v.py, v.ffmpeg, v.c) : new Engine(this.exe, v.model, v.cfg); this.engines.set(v.model, e); }
     return e;
   }
 
@@ -197,7 +265,7 @@ class Tts {
     const active = this.voices.get(this.voice);
     for (const [model, e] of this.engines) {
       if (active && model === active.model) continue;
-      if (Date.now() - e.last > IDLE_MS && !e.queue.length) { e.stop(); this.engines.delete(model); }
+      if (Date.now() - e.last > IDLE_MS && !e.queue.length && !e.running) { e.stop(); this.engines.delete(model); }
     }
   }
 
@@ -251,6 +319,13 @@ class Tts {
     }).catch((e) => {
       this.stats.errors++;
       try { fs.unlinkSync(tmp); } catch {}
+      // voix en ligne injoignable (pas de réseau, service changé) : voix Piper de repli, puis voix active
+      if (v.cloud) {
+        this.stats.cloudErrors = (this.stats.cloudErrors || 0) + 1;
+        this.stats.cloudLastError = e.message;
+        const fb = [v.fallback, this.voice].find((x) => x && x !== id && this.voices.has(x) && !this.voices.get(x).cloud);
+        if (fb) return this.synth(text, fb);
+      }
       throw e;
     }).finally(() => this.inflight.delete(file));
     this.inflight.set(file, pr);
@@ -258,9 +333,8 @@ class Tts {
   }
 
   // Pré-génère des phrases (sans attendre)
-  warm(texts = COMMON) {
-    if (!this.available) return;
-    const id = this.voice;
+  warm(texts = COMMON, id = this.voice) {
+    if (!this.available || !this.voices.has(id)) return;
     for (const t of texts) this.synth(t, id).catch(() => {});
   }
 
@@ -275,4 +349,4 @@ class Tts {
   }
 }
 
-module.exports = { Tts, COMMON, DICTION };
+module.exports = { Tts, COMMON, DICTION, CLOUD, findCloudTools };

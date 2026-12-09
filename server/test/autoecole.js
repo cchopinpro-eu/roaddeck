@@ -4,7 +4,8 @@
 //   niveaux), freinage brusque, feux la nuit, bilan noté sans verdict ;
 // - examen sur la carte Île-de-France générée : parcours en boucle tiré du graphe, clignotants croisés avec les
 //   manœuvres de l'itinéraire, freinage d'urgence, arrêt final frein serré -> « Reçu » ; examen avec un choc ->
-//   « Ajourné » (faute éliminatoire) ; interruption ; persistance ; scènes RDS1.
+//   « Ajourné » (faute éliminatoire) ; chocs jugés (percuté par l'arrière ou à l'arrêt = pas de faute, choc à
+//   l'avant ou en marche arrière = éliminatoire, frottement = léger contact) ; allure trop lente ; interruption ; persistance ; scènes RDS1.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -79,6 +80,85 @@ const st = () => ({ mode: 'live', paused: false, pos: { x: truck.x, y: 0, z: tru
   // phrases variées : la même remarque ne revient pas deux fois de suite
   const blinks = said.filter((x) => /clignotant/i.test(x));
   ok(new Set(blinks).size === blinks.length || blinks.length < 2, 'remarques variées');
+}
+
+// ---------------------------------------------------------------- chocs : qui a percuté qui ? allure trop lente
+{
+  const said3 = [];
+  let v = 19, rev = false, thr = 0.2, brk = 0, wear = 0.01;
+  const st3 = () => ({ ...st(), speedKmh: v, reversing: rev, throttle: thr, brake: brk, limitKmh: 30, wear: { cabin: wear, chassis: 0.01 } });
+  const C = new AutoEcole({ rnd: lcg(7), say: (x) => said3.push(x) });
+  const tick = (n = 1) => { for (let i = 0; i < n; i++) { t += 50; C.tick(st3(), null, t); } };
+  // impact au tick suivant, puis profil de vitesse « after » (une valeur par tick de 50 ms)
+  const hit = (dw, after) => { wear += dw; for (const x of after) { v = x; tick(); } tick(14); };
+  const last = () => C.s.faults[C.s.faults.length - 1];
+  C.startExam = C.startExam; C.startLesson(st3(), t); C.s.mode = 'examen'; tick(40);
+  // 1. percuté par l'arrière à 19 km/h (le cas de la vidéo) : poussée de +6 km/h en 100 ms sans accélérer
+  hit(0.03, [19, 22, 25, 24, 23]);
+  ok(!C.s.elim && last().info && /arrière/.test(last().label) && C.s.pts.maitrise === 7, `percuté par l’arrière à 19 km/h : pas de faute (« ${last().label} »)`);
+  ok(/pas votre faute|n’y êtes pour rien/.test(said3[said3.length - 1]), `voix : « ${said3[said3.length - 1]} »`);
+  ok(C.view().session.nFaults === 0, 'choc subi : pas compté dans les fautes');
+  // 2. percuté à l'arrêt
+  t += 4000; v = 0; thr = 0; tick(30);
+  hit(0.03, [0, 0, 0, 0]);
+  ok(!C.s.elim && last().info && /arrêt/.test(last().label), `percuté à l’arrêt : pas de faute (« ${last().label} »)`);
+  // 3. on heurte quelque chose devant : 30 -> 8 km/h en 150 ms sans freiner
+  t += 4000; v = 30; thr = 0.4; tick(30);
+  hit(0.03, [30, 20, 12, 8, 8]);
+  ok(C.s.elim && last().label === 'Choc à l’avant' && last().elim, 'choc à l’avant sans freiner : éliminatoire');
+  C.s.elim = false;
+  // 4. marche arrière dans un poteau
+  t += 4000; v = 4; rev = true; thr = 0.2; tick(30);
+  hit(0.03, [4, 0, 0]);
+  ok(C.s.elim && last().label === 'Choc en marche arrière', 'choc en marche arrière : éliminatoire');
+  C.s.elim = false; rev = false;
+  // 5. frottement latéral léger sans effet sur la vitesse : léger contact, -3, pas éliminatoire
+  t += 4000; v = 20; thr = 0.2; tick(30);
+  hit(0.004, [20, 20, 20, 20]);
+  ok(!C.s.elim && last().label === 'Léger contact' && last().pts === 3, 'léger contact de côté : -3, pas éliminatoire');
+  // 6. percuté par l'arrière juste après un freinage brusque : pas éliminatoire, mais le moniteur le dit
+  t += 4000; v = 45; tick(30);
+  for (let i = 0; i < 10; i++) { v -= 2.5; tick(); }
+  hit(0.03, [v, v + 7, v + 6]);
+  ok(!C.s.elim && last().info && /brusque/.test(said3[said3.length - 1]), `percuté après un freinage brusque : « ${said3[said3.length - 1]} »`);
+  // allure trop lente : 15 km/h en zone 30 sans raison -> remarques, puis 1 point à la troisième
+  const n0 = C.s.faults.length; said3.length = 0;
+  t += 4000; v = 12; thr = 0.1; brk = 0;
+  tick(20 * 85 * 3 + 200);
+  const slowF = C.s.faults.slice(n0).filter((f) => /Allure trop lente/.test(f.label));
+  ok(said3.filter((x) => /plus vite|allure/.test(x)).length >= 2 && slowF.length === 1 && slowF[0].pts === 1, `allure trop lente : ${said3.length} remarque(s), ${slowF.length} faute à -1 (« ${said3[0]} »)`);
+  v = 25; tick(20 * 40);
+  ok(C.s.faults.slice(n0).filter((f) => /Allure/.test(f.label)).length === 1, '25 km/h en zone 30 : plus de remarque');
+  const sc3 = checkScene(screen.autoecoleScene(C.view(), 512, 1024, {}), 512, 1024);
+  ok(sc3.bad === 0 && sc3.texts.some((x) => /Subi/.test(x)), 'scène téléphone : choc subi affiché « Subi »');
+  C.stop(t);
+}
+
+// ---------------------------------------------------------------- amendes du jeu (feu rouge, contresens)
+{
+  const said2 = [];
+  const B = new AutoEcole({ file: tmp + '.amendes', rnd: lcg(5), say: (s) => said2.push(s) });
+  let fine = { id: 3, offence: 'speeding', amount: 150 };   // amende d'avant la séance : simple référence
+  const st2 = () => ({ ...st(), fine });
+  truck.v = 30; lim = 50; lights = {}; gameTime = 14 * 60;
+  const tick = (n = 5) => { for (let i = 0; i < n; i++) { t += 100; B.tick(st2(), null, t); } };
+  B.startLesson(st2(), t); tick();
+  ok(B.s.faults.length === 0, 'amende antérieure à la séance : ignorée');
+  fine = { id: 4, offence: 'red_signal', amount: 250 }; tick();
+  ok(B.s.faults.length === 1 && B.s.faults[0].label === 'Feu rouge grillé' && !B.s.elim && B.s.pts.carrefour === 0, 'leçon : feu rouge grillé relevé, non éliminatoire');
+  ok(/rouge/.test(said2[said2.length - 1]), `voix : « ${said2[said2.length - 1]} »`);
+  tick(20);
+  ok(B.s.faults.length === 1, 'même amende : comptée une seule fois');
+  fine = { id: 5, offence: 'speeding', amount: 100 }; tick();
+  ok(B.s.faults.length === 1, 'amende pour vitesse : déjà couverte par la détection de vitesse, pas recomptée');
+  B.stop(t); B.dismiss();
+  B.startLesson(st2(), t); B.s.mode = 'examen'; tick();
+  fine = { id: 6, offence: 'red_signal', amount: 250 }; tick();
+  ok(B.s.elim && B.s.faults[0].elim, 'examen : feu rouge grillé éliminatoire');
+  fine = { id: 7, offence: 'wrong_way', amount: 300 }; tick();
+  ok(B.s.faults.length === 2 && B.s.faults[1].label === 'Circulation à contresens' && B.s.faults[1].elim, 'examen : contresens éliminatoire');
+  B.stop(t);
+  try { fs.unlinkSync(tmp + '.amendes'); } catch {}
 }
 
 // ---------------------------------------------------------------- examen sur la carte idf

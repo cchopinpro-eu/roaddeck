@@ -113,6 +113,11 @@ struct State {
     float rpmLimit = 0;
     unsigned int forwardGears = 0, reverseGears = 0;
 
+    // Derniere amende (evenement player.fined) ; fineCount augmente a chaque amende
+    std::string fineOffence;
+    long long fineAmount = 0;
+    unsigned int fineCount = 0;
+
     // Divers
     std::string game;
     unsigned int counter = 0;      // incremente a chaque frame
@@ -322,6 +327,14 @@ std::string serialize(const State &s)
     kv_f(o, "cd", s.jobCargoDamage, 4);
     close_obj(o);
 
+    if (s.fineCount) {
+        o += ",\"fine\":{";
+        kv_s(o, "offence", s.fineOffence);
+        kv_i(o, "amount", s.fineAmount);
+        kv_i(o, "n", s.fineCount);
+        close_obj(o);
+    }
+
     o += '}';
     return o;
 }
@@ -526,6 +539,12 @@ SCSAPI_VOID ev_gameplay(const scs_event_t, const void *const event_info, const s
     const std::string id = ev->id;
     if (id == SCS_TELEMETRY_GAMEPLAY_EVENT_job_delivered || id == SCS_TELEMETRY_GAMEPLAY_EVENT_job_cancelled) {
         g_work.hasJob = false;
+        publish_frame();
+    } else if (id == SCS_TELEMETRY_GAMEPLAY_EVENT_player_fined) {
+        // feu rouge grille (red_signal), sens interdit (wrong_way), feux eteints (no_lights), exces de vitesse...
+        g_work.fineOffence = attr_str(ev->attributes, SCS_TELEMETRY_GAMEPLAY_EVENT_ATTRIBUTE_fine_offence);
+        g_work.fineAmount = static_cast<long long>(attr_num(ev->attributes, SCS_TELEMETRY_GAMEPLAY_EVENT_ATTRIBUTE_fine_amount));
+        g_work.fineCount++;
         publish_frame();
     }
 }

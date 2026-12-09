@@ -17,13 +17,14 @@ const U = require('./extras-util');
 const { Radars } = require('./radars');
 const { Carnet } = require('./carnet');
 const { Livreur } = require('./livreur');
-const { AutoEcole } = require('./autoecole');
+const { AutoEcole, LINES: MONITOR_LINES } = require('./autoecole');
 const { livreurScene, autoecoleScene } = require('./extras-screen');
 const sounds = require('./extras-sounds');
 
 const IDS = ['radars', 'carnet', 'livreur', 'autoecole'];
-// Voix du moniteur d'auto-école : une voix Piper masculine autre que celle du GPS, si installée
-const MONITOR_VOICES = ['fr_FR-tom-medium', 'fr_FR-upmc-medium#pierre', 'fr_FR-gilles-low'];
+// Voix du moniteur d'auto-école : Henri (voix Microsoft en ligne, si edge-tts est installé, tts.js), sinon une voix
+// Piper masculine autre que celle du GPS
+const MONITOR_VOICES = ['edge#fr-FR-HenriNeural', 'fr_FR-tom-medium', 'fr_FR-upmc-medium#pierre', 'fr_FR-gilles-low'];
 
 const X = { inited: false };
 let D = null;          // dépendances (index.js)
@@ -83,7 +84,22 @@ function monitorVoice() {
   const tts = D.tts;
   const has = (v) => tts && tts.voices && tts.voices.has && tts.voices.has(v);
   const v = MONITOR_VOICES.find((x) => has(x) && x !== tts.voice);
-  return v ? { voice: v, rate: 0.98, keep: true } : { rate: 0.96, keep: true };
+  if (!v) return { rate: 0.96, keep: true };
+  return { voice: v, rate: tts.voices.get(v).cloud ? 1 : 0.98, keep: true };
+}
+// Phrases de l'examinateur pré-générées (une voix en ligne met ~1 s par phrase : « Choc ! » doit partir tout de suite)
+function warmMonitor() {
+  const o = monitorVoice();
+  if (!o.voice || !D.tts || !D.tts.voices.get(o.voice).cloud) return;
+  const texts = [];
+  for (const [k, list] of Object.entries(MONITOR_LINES)) {
+    for (const x of list) {
+      if (!/{/.test(x)) texts.push(x);
+      else if (/{lim}/.test(x) && /^(speed_|slow)/.test(k)) for (const l of [20, 30, 50, 70, 80, 90, 110, 130]) texts.push(x.replace('{lim}', U.nombre(l)));
+    }
+  }
+  D.tts.warm(texts.map((x) => U.lettres(x)), o.voice);
+  D.log(`[AUTO-ÉCOLE] voix de l’examinateur : ${D.tts.label(o.voice)}, ${texts.length} phrases préparées`);
 }
 function broadcastView(id, view) { if (isOn(id)) D.broadcast(view); }
 function sendView(id) { const p = pack(id); if (p && isOn(id)) D.broadcast(p.view()); }
@@ -147,6 +163,7 @@ function init(d) {
       carnet.add({ type: r.mode === 'examen' ? 'examen' : 'lecon', at: r.at, km: r.km, durS: r.durS, result: r.verdict || `${r.score}/${r.max}`, label: `${r.verdict ? r.verdict + ' · ' : ''}${r.score}/${r.max} points, ${r.faults.length} faute${r.faults.length > 1 ? 's' : ''}` }, r.mode === 'examen' ? { exams: 1 } : {});
     },
   });
+  if (isOn('autoecole')) setTimeout(() => { try { warmMonitor(); } catch (e) { D.log(`[AUTO-ÉCOLE] voix : ${e.message}`); } }, 5000);
   X.inited = true;
   // changement de pack (page Packs) : effet immédiat, sans attendre le tour de boucle suivant
   try { require('./modules').onChange((id) => { if (IDS.includes(id)) refreshOn(Date.now(), true); }); } catch {}
