@@ -3,6 +3,18 @@
 Les paquets de chaque version sont sur la page des
 [versions](https://github.com/cchopinpro-eu/roaddeck/releases) (empreinte SHA-256 publiée à côté).
 
+## 1.4.1
+
+### Corrections
+
+- **Livreur et VTC : des adresses là où il y a des maisons.** Les adresses inventées (colis, clients, agence de
+  repli) sont maintenant toujours sur une rue locale près d'une zone bâtie de la carte (lotissements, parkings,
+  cours d'entreprise) : plus de livraison au milieu d'un pont, d'une départementale entre deux champs ou d'une
+  bretelle d'autoroute. Les sociétés réelles sont desservies par la rue locale plutôt que par la grande route qui
+  longe le bâtiment.
+- Les zones bâties sont tirées de la carte du jeu (`<monde>/areas.json`). Sur une carte générée avec une version
+  précédente, RoadDeck les crée tout seul au démarrage en quelques secondes, sans refaire la carte.
+
 ## 1.4.0
 
 ### Nouveautés

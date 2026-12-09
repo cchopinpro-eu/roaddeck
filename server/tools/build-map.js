@@ -1036,8 +1036,10 @@ function writeAreas(raw, dir, world) {
 // node tools/build-map.js --areas-only : écrit seulement areas.json de chaque monde déjà généré, depuis les exports
 // bruts en cache (pas de nouvelle extraction ni de graphe : quelques secondes, possible pendant une partie)
 function areasOnly() {
+  const only = opt('--world');
   const ids = fs.existsSync(RAW) ? fs.readdirSync(RAW).filter((f) => f.endsWith('.raw.json')).map((f) => f.slice(0, -9)) : [];
   for (const world of ids) {
+    if (only && world !== only) continue;
     const dir = path.join(OUT, world);
     if (!fs.existsSync(path.join(dir, 'graph.bin'))) continue;
     const raw = JSON.parse(fs.readFileSync(path.join(RAW, `${world}.raw.json`), 'utf8'));

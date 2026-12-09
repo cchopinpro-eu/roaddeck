@@ -346,13 +346,31 @@ function installVoice() {
 }
 let graphWorld = null;
 
+// Carte générée avant la 1.4.1 (pas de <monde>/areas.json) : areas.json est écrit en arrière-plan depuis l'export brut
+// en cache (tools/build-map.js --areas-only, quelques secondes, sans refaire la carte) ; d'ici là, les adresses sont
+// placées dans les quartiers denses en carrefours. Une seule tentative par monde et par lancement.
+const areasTried = new Set();
+function makeAreas(world) {
+  if (!world || areasTried.has(world)) return;
+  areasTried.add(world);
+  console.log(`[GPS] pas encore de zones bâties pour la carte ${world} : création en arrière-plan`);
+  const args = [path.join(__dirname, 'tools', 'build-map.js'), '--areas-only', '--world', world, '--out', require('./mapdata').MAP_DIR];
+  const ps = require('child_process').spawn(process.execPath, args, { windowsHide: true, stdio: 'ignore' });
+  ps.on('error', () => {});
+  ps.on('exit', () => {
+    const n = mapdata.world === world ? router.setAreas(mapdata.areas(world)) : 0;
+    console.log(n ? `[GPS] ${n} zones bâties pour les adresses (carte ${world})` : `[GPS] zones bâties indisponibles (carte ${world} à régénérer) : adresses dans les quartiers denses`);
+  });
+}
+
 // Villes (annonces « direction X ») : celles du monde actif de la carte générée,
 // sinon extraction du mod (server/tools/extract-cities.py -> server/data/cities-idf.json)
 function loadCities() {
   if (GRAPH_SRC === 'local') {
     // zones bâties : adresses de livraison / VTC près des bâtiments (router.randomAddressPoint)
     const na = router.setAreas(mapdata.areas());
-    console.log(na ? `[GPS] ${na} zones bâties pour les adresses (carte ${mapdata.world})` : `[GPS] pas de zones bâties (carte à régénérer) : adresses dans les quartiers denses`);
+    if (na) console.log(`[GPS] ${na} zones bâties pour les adresses (carte ${mapdata.world})`);
+    else makeAreas(mapdata.world);
     const list = mapdata.cities();
     const n = list.length ? router.setCities(list) : 0;
     if (n) { console.log(`[GPS] ${n} villes pour les directions (carte ${mapdata.world})`); return; }
