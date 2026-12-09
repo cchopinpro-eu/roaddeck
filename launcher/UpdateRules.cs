@@ -112,8 +112,12 @@ namespace RoadDeck.Launcher
             if (string.IsNullOrEmpty(url) || url.Length > 4096) return false;
             if (!Uri.TryCreate(url, UriKind.Absolute, out u)) return false;
             if (u.Scheme != Uri.UriSchemeHttps || !u.IsDefaultPort || !string.IsNullOrEmpty(u.UserInfo)) return false;
-            // pas de « .. », de barre oblique inverse ni de séparateur encodé (l'adresse doit être lue telle quelle)
+            // pas de « .. », de barre oblique inverse ni de séparateur encodé dans l'hôte et le chemin (l'adresse doit être
+            // lue telle quelle). Les paramètres ne sont pas concernés : le stockage de GitHub y met des valeurs encodées
+            // (rsct=application%2Foctet-stream), et ils ne changent pas le fichier servi.
             var raw = url.Substring(url.IndexOf("//", StringComparison.Ordinal) + 2);
+            var cut = raw.IndexOfAny(new[] { '?', '#' });
+            if (cut >= 0) raw = raw.Substring(0, cut);
             if (raw.Contains("..") || raw.Contains("\\") || Regex.IsMatch(raw, "%(2e|2f|5c)", RegexOptions.IgnoreCase)) return false;
             return true;
         }
