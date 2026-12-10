@@ -69,6 +69,16 @@ Pour revenir à l'affichage détaillé, l'un ou l'autre suffit :
 
 Aperçus : `node server/test/ingame-scenes.js <dossier> --lisible 0|1`.
 
+### Écran à l'envers (véhicules de mods)
+
+Sur certains véhicules de mods, le modèle 3D affiche la texture de l'écran retournée (lettres à l'envers, bandeau
+d'informations en haut au lieu d'en bas). Dans l'appli : Destination et réglages > Carte > « Écran GPS en jeu à
+l'envers ? » > **Retourner**. Chaque appui passe au cas suivant : normal, haut-bas (le cas le plus courant),
+gauche-droite, puis les deux. Le choix est retenu pour ce véhicule (marque et modèle de la télémétrie,
+`ingameFlips` dans `data/settings.json`, `POST /api/ingame/view {flip: 'next'}`). Le serveur ajoute alors `MY`
+et/ou `MX` à l'en-tête de la scène, et la DLL retourne l'image. Quelques véhicules connus sont retournés d'office
+(`MIRROR_SCREENS` dans `server/ingame.js` : Range Rover, Sprinter 2022-2024, Polo), sauf si l'appli dit le contraire.
+
 ### Zoom et orientation depuis l'appli
 
 Les boutons de la carte de l'appli (vue Navigation) pilotent aussi l'écran de cabine, en même temps que la tablette (`POST /api/ingame/view`, gardé dans `data/settings.json`, le dernier appareil qui agit gagne) :

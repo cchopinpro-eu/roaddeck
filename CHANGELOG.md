@@ -3,6 +3,16 @@
 Les paquets de chaque version sont sur la page des
 [versions](https://github.com/cchopinpro-eu/roaddeck/releases) (empreinte SHA-256 publiée à côté).
 
+## 1.5.3
+
+### Écran GPS en jeu à l'envers : réglable pour chaque véhicule
+
+- **Bouton « Retourner »** dans l'appli (Destination et réglages > Carte > « Écran GPS en jeu à l'envers ? ») : si
+  l'écran GPS de la cabine apparaît à l'envers sur un véhicule de mod, un appui le remet à l'endroit (haut-bas ;
+  appuis suivants : gauche-droite, les deux, normal). Le choix est retenu pour ce véhicule, plus besoin d'attendre
+  une nouvelle version pour chaque voiture de mod.
+- La Volkswagen Polo est retournée d'office, comme le Range Rover et le Sprinter.
+
 ## 1.5.2
 
 ### Auto-école : un examen plus juste

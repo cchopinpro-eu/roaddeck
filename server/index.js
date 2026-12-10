@@ -17,7 +17,7 @@ const { Guidance } = require('./guidance');
 const tls = require('./tls');
 const { Tts } = require('./tts');
 const { PcVoice } = require('./pcvoice');
-const { InGame, stepZoom, dimScene } = require('./ingame'); // écran GPS dans le jeu (mod-screen/)
+const { InGame, stepZoom, dimScene, FLIPS, normFlip, vehicleKey, screenFlip } = require('./ingame'); // écran GPS dans le jeu (mod-screen/)
 const { MapGen } = require('./mapgen');
 const { Vtc, buildPlaces, soundFiles: vtcSoundFiles } = require('./vtc'); // RoadDeck VTC (docs/vtc.md)
 const { doorSteps: vtcDoorSteps, doorSequence: vtcDoorSequence } = require('./vtcsounds');
@@ -432,7 +432,13 @@ loadRouter();
 // vue pilotée par les boutons de la carte de l'appli : zoom (m/px fixe, null = automatique), nord en haut ;
 // hud : HUD vitesse projeté sur le pare-brise (mod RoadDeck HUD) affiché (défaut) ou masqué par roaddeck_screen.dll
 const ingameHello = () => ({ big: settings.ingameBig !== false, zoom: settings.ingameZoom > 0 ? settings.ingameZoom : null, north: settings.ingameNorth === true, hud: settings.ingameHud !== false });
-const ingame = new InGame({ mapdata, guidance, state: () => { const p = currentPacket(); return p ? normalize(p, mode) : null; }, prefs: ingameHello, vtc: () => (vtc && modules.isOn('vtc') ? vtc.view() : null) });
+const ingame = new InGame({ mapdata, guidance, state: () => { const p = currentPacket(); return p ? normalize(p, mode) : null; }, prefs: ingameHello, vtc: () => (vtc && modules.isOn('vtc') ? vtc.view() : null), flips: () => settings.ingameFlips });
+// Écran GPS du véhicule en cours (marque et modèle de la télémétrie) : retourné ou non. Choix de l'appli retenu par
+// véhicule dans settings.ingameFlips ({ "marque|modèle": ''|'MY'|'MX'|'MX MY' }), sinon liste MIRROR_SCREENS d'ingame.js.
+const FLIP_LABEL = { '': 'normal', MY: 'retourné haut-bas', MX: 'retourné gauche-droite', 'MX MY': 'retourné dans les deux sens' };
+const ingameTruck = () => { const p = currentPacket(); return p ? normalize(p, mode).truck : null; };
+const ingameScreen = () => { const key = vehicleKey(ingameTruck()); return { vehicle: key ? key.replace('|', ' ').trim() : null, flip: screenFlip(key, settings.ingameFlips) }; };
+const ingameInfo = () => ({ ...ingameHello(), ...ingameScreen() });
 
 // Destinations de mission mémorisées : « ville|société » -> { x, z, city, company, saved }
 let missions = {};
@@ -873,33 +879,47 @@ async function handle(req, res) {
           settings.ingameBig = body.big;
           try { saveSettings(); } catch (e) { console.log('[ECRAN JEU] enregistrement impossible :', e.message); }
           console.log(`[ECRAN JEU] grande lisibilité ${body.big ? 'activée' : 'désactivée'}`);
-          broadcast(JSON.stringify({ t: 'ingame', ingame: ingameHello() }));
+          broadcast(JSON.stringify({ t: 'ingame', ingame: ingameInfo() }));
         }
-        return sendJson(res, 200, { ok: true, ...ingameHello() });
+        return sendJson(res, 200, { ok: true, ...ingameInfo() });
       }
-      return sendJson(res, 200, { ...ingameHello(), lisibleIni: ingame.lisible, active: ingame.big });
+      return sendJson(res, 200, { ...ingameInfo(), lisibleIni: ingame.lisible, active: ingame.big });
     }
     if (pathname === '/api/ingame/view' && req.method === 'POST') {
       // Vue de l'écran GPS en jeu, depuis les boutons de la carte de l'appli (le dernier appareil qui agit gagne) :
       // {zoom: 'in'|'out'} palier suivant, {reset: true} échelle automatique (recentrer), {north: bool} orientation,
-      // {hud: bool} HUD vitesse du pare-brise affiché / masqué (lu par roaddeck_screen.dll : en-tête X-RoadDeck-Hud)
+      // {hud: bool} HUD vitesse du pare-brise affiché / masqué (lu par roaddeck_screen.dll : en-tête X-RoadDeck-Hud),
+      // {flip: 'next'|''|'MY'|'MX'|'MX MY'} écran du VÉHICULE EN COURS retourné ou non (retenu pour ce véhicule)
       let body;
       try { body = await readJson(req); } catch { return sendJson(res, 400, { ok: false, error: 'JSON invalide' }); }
       if (!body || typeof body !== 'object') return sendJson(res, 400, { ok: false, error: 'JSON invalide' });
-      const before = JSON.stringify(ingameHello());
+      let flipTo = null, flipKey = '';
+      if (body.flip != null) {
+        flipKey = vehicleKey(ingameTruck());
+        if (!flipKey) return sendJson(res, 409, { ok: false, error: 'Aucun véhicule : lancez le jeu, puis réessayez' });
+        const cur = screenFlip(flipKey, settings.ingameFlips);
+        if (body.flip === 'next') flipTo = FLIPS[(FLIPS.indexOf(cur) + 1) % FLIPS.length];
+        else if (typeof body.flip === 'string' && /^\s*(|MX|MY|MX\s+MY|MY\s+MX)\s*$/i.test(body.flip)) flipTo = normFlip(body.flip);
+        else return sendJson(res, 400, { ok: false, error: "flip : 'next', '', 'MY', 'MX' ou 'MX MY'" });
+      }
+      const before = JSON.stringify(ingameInfo()), viewBefore = JSON.stringify(ingameHello());
+      if (flipTo != null) {
+        settings.ingameFlips = { ...(settings.ingameFlips || {}), [flipKey]: flipTo };
+        console.log(`[ECRAN JEU] écran du ${flipKey.replace('|', ' ')} : ${FLIP_LABEL[flipTo]}`);
+      }
       if (body.zoom === 'in' || body.zoom === 'out') settings.ingameZoom = stepZoom(settings.ingameZoom > 0 ? settings.ingameZoom : ingame.mpp, body.zoom === 'in' ? -1 : 1);
       else if (body.zoom != null) return sendJson(res, 400, { ok: false, error: 'zoom : in ou out' });
       if (body.reset === true) delete settings.ingameZoom;
       if (typeof body.north === 'boolean') settings.ingameNorth = body.north;
       if (typeof body.hud === 'boolean') settings.ingameHud = body.hud;
       else if (body.hud != null) return sendJson(res, 400, { ok: false, error: 'hud : true ou false' });
-      if (JSON.stringify(ingameHello()) !== before) {
+      if (JSON.stringify(ingameInfo()) !== before || flipTo != null) {
         try { saveSettings(); } catch (e) { console.log('[ECRAN JEU] enregistrement impossible :', e.message); }
-        const h = ingameHello();
-        console.log(`[ECRAN JEU] vue : ${h.zoom ? `zoom ${h.zoom} m/px` : 'zoom automatique'}, ${h.north ? 'nord' : 'cap'} en haut, HUD pare-brise ${h.hud ? 'affiché' : 'masqué'}`);
+        const h = ingameInfo();
+        if (JSON.stringify(ingameHello()) !== viewBefore) console.log(`[ECRAN JEU] vue :${h.zoom ? `zoom ${h.zoom} m/px` : 'zoom automatique'}, ${h.north ? 'nord' : 'cap'} en haut, HUD pare-brise ${h.hud ? 'affiché' : 'masqué'}`);
         broadcast(JSON.stringify({ t: 'ingame', ingame: h }));
       }
-      return sendJson(res, 200, { ok: true, ...ingameHello() });
+      return sendJson(res, 200, { ok: true, ...ingameInfo() });
     }
     if (pathname === '/api/voices') {
       // Voix Piper installées + voix active ; POST {voice} : change la voix RoadDeck (tous les appareils)
@@ -1083,7 +1103,7 @@ wss.on('connection', (ws, req) => {
   ws.isAlive = true;
   ws.on('pong', () => { ws.isAlive = true; });
   ws.on('message', () => {}); // rien à recevoir pour l'instant
-  ws.send(JSON.stringify({ t: 'hello', app: 'RoadDeck', mode, url: mainUrl(), https: httpsUrl(), tts: ttsHello(), pc: pcVoiceHello(), ingame: ingameHello(), modules: modules.onMap(), local: isLocalAddress(req && req.socket && req.socket.remoteAddress) }));
+  ws.send(JSON.stringify({ t: 'hello', app: 'RoadDeck', mode, url: mainUrl(), https: httpsUrl(), tts: ttsHello(), pc: pcVoiceHello(), ingame: ingameInfo(), modules: modules.onMap(), local: isLocalAddress(req && req.socket && req.socket.remoteAddress) }));
   ws.send(JSON.stringify({ t: 'trace', reset: true, pts: trace.pts }));
   ws.send(JSON.stringify(guidance.routeMessage()));
   if (modules.isOn('vtc')) ws.send(JSON.stringify(vtc.view()));

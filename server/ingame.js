@@ -59,8 +59,21 @@
 // ancienne les ignore.
 
 // Véhicules de mods dont l'écran GPS montre la texture retournée : « marque|modèle » de la télémétrie -> drapeaux
-// (relevé en jeu 08/12 : lettres à l'envers mais dans l'ordre = retournement haut-bas)
-const MIRROR_SCREENS = new Map([['Land Rover|Range Rover', 'MY'], ['Mercedes Sprinter|2022-2024', 'MY']]);
+// (relevé en jeu 08/12 : lettres à l'envers mais dans l'ordre = retournement haut-bas ; Polo : 10/12).
+// Ce ne sont que des valeurs de départ : pour tout autre véhicule, le joueur retourne l'écran depuis l'appli
+// (Réglages, « Écran GPS en jeu à l'envers ? », POST /api/ingame/view {flip}), choix retenu par véhicule.
+const MIRROR_SCREENS = new Map([['Land Rover|Range Rover', 'MY'], ['Mercedes Sprinter|2022-2024', 'MY'], ['Volkswagen|Polo', 'MY']]);
+// Ordre des choix du bouton de l'appli : normal, haut-bas (le cas courant), gauche-droite, les deux (= demi-tour)
+const FLIPS = ['', 'MY', 'MX', 'MX MY'];
+const normFlip = (f) => { const s = String(f || '').toUpperCase(); return [s.includes('MX') && 'MX', s.includes('MY') && 'MY'].filter(Boolean).join(' '); };
+// « marque|modèle » du véhicule de la télémétrie ('' sans véhicule)
+const vehicleKey = (t) => { const b = String((t && t.brand) || '').trim(), n = String((t && t.name) || '').trim(); return b || n ? `${b}|${n}` : ''; };
+// Drapeaux de l'écran de ce véhicule : choix de l'appli (même « normal », qui annule la liste), sinon MIRROR_SCREENS
+function screenFlip(key, overrides) {
+  if (!key) return '';
+  if (overrides && Object.prototype.hasOwnProperty.call(overrides, key)) return normFlip(overrides[key]);
+  return MIRROR_SCREENS.get(key) || '';
+}
 
 const fs = require('fs');
 const path = require('path');
@@ -423,12 +436,13 @@ class InGame {
    *   { hud } (HUD vitesse du pare-brise affiché, vrai par défaut)
    * @param {() => object|null} [o.vtc]  vue RoadDeck VTC (Vtc.view() de server/vtc.js) : surimpression de la course
    */
-  constructor({ mapdata, guidance, state, prefs, vtc }) {
+  constructor({ mapdata, guidance, state, prefs, vtc, flips }) {
     this.mapdata = mapdata;
     this.vtc = vtc || null;
     this.guidance = guidance;
     this.state = state;
     this.prefs = prefs || (() => ({}));
+    this.flips = flips || (() => null);   // choix de l'appli par véhicule ({ "marque|modèle": "MY" ... }, data/settings.json)
     this.lisible = true;       // réglage lisible= de roaddeck_screen.ini (?lisible=, 1 si absent : anciennes DLL)
     this.tiles = new TileCache();                         // RDT1 (anneaux des ronds-points)
     this.vt = new TileCache(48, ['vt', 'tiles'], MS.parse); // dessin de la carte (v2, sinon ancienne carte)
@@ -467,9 +481,9 @@ class InGame {
   }
 
   // L'écran du véhicule affiche-t-il la texture en miroir ? (marque|modèle de la télémétrie, voir MIRROR_SCREENS)
+  // Le choix fait dans l'appli pour ce véhicule l'emporte sur la liste MIRROR_SCREENS.
   mirrored() {
-    const t = (this.state() || {}).truck || {};
-    return MIRROR_SCREENS.get(`${String(t.brand || '').trim()}|${String(t.name || '').trim()}`) || '';
+    return screenFlip(vehicleKey((this.state() || {}).truck), this.flips());
   }
 
   handle(pathname, u, req, res) {
@@ -1061,4 +1075,4 @@ class InGame {
   }
 }
 
-module.exports = { InGame, dimScene, parseRdt, maneuverIcon, fmtDist, stepZoom, ZOOM_LEVELS };
+module.exports = { InGame, dimScene, parseRdt, maneuverIcon, fmtDist, stepZoom, ZOOM_LEVELS, FLIPS, normFlip, vehicleKey, screenFlip };
