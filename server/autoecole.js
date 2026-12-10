@@ -44,7 +44,7 @@ const CFG = {
   slowRatio: 0.6, slowMinRatio: 0.3, slowMinLim: 50, slowHoldS: 25, slowClearM: 100, slowGapS: 90,
   turnDeg: 55, turnWindowM: 45, turnMaxKmh: 45, blinkMemoS: 10,
   remarkGapS: 6, praiseGapS: 25, tipEveryS: 100,
-  examLegM: [800, 2200], examMinMan: 4, examMaxM: 9000, examTimeS: 1500,
+  examLegM: [800, 2200], examMinMan: 4, examMaxM: 9000,
   emergencyMinKmh: 40, emergencyAfterS: 90, emergencyClearM: 150, emergencyCallMaxS: 6, decelOn: 2.5,
   parkS: 60, parkBrakeRemindS: 6, parkBrakeFaultS: 15,
 };
@@ -582,7 +582,7 @@ class AutoEcole {
 
   _examFlow(st, v, gd, now) {
     const S = this.s, g = this.guidance;
-    if (now - S.startAt > this.cfg.examTimeS * 1000) { this.say('Le temps de l’examen est écoulé. Nous nous arrêtons ici.'); this._finish(now, 'temps écoulé'); return; }
+    // Pas de limite de temps : bouchons et attentes ne doivent jamais interrompre l'examen (fin à l'arrivée seulement)
     if (S.parking) {
       // Arrêté : 1,5 s après le frein serré, c'est fini. Sans frein : rappel à 6 s, faute seulement à 15 s d'arrêt.
       if (v < 1) { if (!S.parkStop) S.parkStop = now; }

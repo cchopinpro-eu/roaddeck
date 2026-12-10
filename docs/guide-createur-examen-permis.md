@@ -26,7 +26,7 @@ Un examinateur virtuel monte dans ton camion. Il te donne un parcours, commente 
    - à voix haute, par exemple « Félicitations, vous êtes reçu ! Vingt-sept points sur trente et un. » ou « Je suis désolé, vous êtes ajourné. Faute éliminatoire : choc. » ;
    - dans l'appli, le détail par compétence et des conseils.
 
-L'examen dure 25 minutes au plus.
+L'examen n'a pas de limite de temps : bouchons et attentes ne l'interrompent jamais, il se termine à l'arrivée.
 
 ## Le barème
 
