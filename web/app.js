@@ -1493,6 +1493,7 @@ function openSheet() {
   if (body) body.scrollTop = 0;
   sheetUi();
   voiceUi();
+  ingameRefresh();
 }
 function missionAskUi() {
   const show = !!(MISSION && !MISSION.known && !PICK.on && !ROUTE.active && missionAskHidden !== MISSION.key && view === 'nav');
@@ -1560,7 +1561,7 @@ function ingameView(body, done) {
   fetch('api/ingame/view', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     .then((r) => r.json()).then((j) => {
       if (!j || !j.ok) return;
-      INGAME = { big: j.big, zoom: j.zoom, north: j.north, hud: j.hud };
+      INGAME = { big: j.big, zoom: j.zoom, north: j.north, hud: j.hud, vehicle: j.vehicle, flip: j.flip };
       ingameUi();
       if (done) done(j);
     })
@@ -1573,6 +1574,30 @@ function ingameUi() {
   $('mapHud').setAttribute('aria-pressed', hud ? 'true' : 'false');
   $('mapHud').querySelector('use').setAttribute('href', hud ? '#i-hud' : '#i-hud-off');
   $('mapHud').title = hud ? 'HUD pare-brise (HUD compatible requis) : affiché, appuyer pour le masquer en jeu' : 'HUD pare-brise (HUD compatible requis) : masqué, appuyer pour l’afficher en jeu';
+  // écran GPS du véhicule en cours : retourné ou non (choix retenu par le serveur pour ce véhicule)
+  $('ingameFlipInfo').textContent = INGAME && INGAME.vehicle
+    ? `${INGAME.vehicle} : ${FLIP_LABEL[INGAME.flip || ''] || 'normal'}`
+    : 'Retourne l’écran du véhicule en cours ; retenu pour ce véhicule';
+}
+const FLIP_LABEL = { '': 'normal', MY: 'retourné haut-bas', MX: 'retourné gauche-droite', 'MX MY': 'retourné dans les deux sens' };
+// Écran GPS en jeu à l'envers (véhicule de mod) : chaque appui passe au retournement suivant
+// (normal, haut-bas, gauche-droite, les deux) ; le serveur le retient pour ce véhicule (marque et modèle)
+$('ingameFlipBtn').onclick = () => {
+  fetch('api/ingame/view', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ flip: 'next' }) })
+    .then((r) => r.json()).then((j) => {
+      if (!j || !j.ok) return toast((j && j.error) || 'Écran GPS en jeu : impossible de le retourner');
+      INGAME = { ...INGAME, vehicle: j.vehicle, flip: j.flip };
+      ingameUi();
+      toast(`Écran GPS du ${j.vehicle} : ${FLIP_LABEL[j.flip || ''] || 'normal'}`);
+    }).catch(() => toast('Serveur injoignable'));
+};
+// à l'ouverture des réglages : véhicule en cours (il a pu changer depuis la connexion)
+function ingameRefresh() {
+  fetch('api/ingame').then((r) => r.json()).then((j) => {
+    if (!j) return;
+    INGAME = { ...INGAME, vehicle: j.vehicle, flip: j.flip };
+    ingameUi();
+  }).catch(() => {});
 }
 $('ingameBigToggle').onclick = () => {
   const big = !!(INGAME && INGAME.big === false);

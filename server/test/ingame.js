@@ -7,7 +7,7 @@ const path = require('path');
 const { MapData } = require('../mapdata');
 const { Router } = require('../router');
 const { Guidance } = require('../guidance');
-const { InGame, fmtDist, stepZoom, ZOOM_LEVELS } = require('../ingame');
+const { InGame, fmtDist, stepZoom, ZOOM_LEVELS, FLIPS, vehicleKey, screenFlip } = require('../ingame');
 
 let fails = 0;
 const ok = (cond, msg) => { console.log(`${cond ? 'OK   ' : 'ECHEC'} ${msg}`); if (!cond) fails++; };
@@ -44,6 +44,21 @@ function check(scene, W, H) {
 }
 
 ok(fmtDist(40) === '40 m' && fmtDist(320) === '300 m' && fmtDist(1240) === '1,2 km' && fmtDist(23400) === '23 km', `distances : ${[40, 320, 1240, 23400].map(fmtDist).join(' / ')}`);
+
+// Écran retourné par véhicule : liste de départ, choix de l'appli (même « normal ») prioritaire, cycle du bouton
+{
+  const polo = { brand: 'Volkswagen', name: 'Polo' };
+  ok(vehicleKey(polo) === 'Volkswagen|Polo' && vehicleKey({}) === '' && vehicleKey(null) === '', 'clé du véhicule : « marque|modèle »');
+  ok(screenFlip('Volkswagen|Polo', null) === 'MY' && screenFlip('DAF|XF', null) === '' && screenFlip('', { '': 'MY' }) === '', 'liste de départ : Polo retournée haut-bas, camions d’origine normaux');
+  ok(screenFlip('Volkswagen|Polo', { 'Volkswagen|Polo': '' }) === '' && screenFlip('Renault|Kangoo', { 'Renault|Kangoo': 'my' }) === 'MY'
+    && screenFlip('Renault|Kangoo', { 'Renault|Kangoo': 'MY MX' }) === 'MX MY', 'choix de l’appli prioritaire (« normal » annule la liste), drapeaux normalisés');
+  const seq = []; let f = ''; for (let i = 0; i < 5; i++) { f = FLIPS[(FLIPS.indexOf(f) + 1) % FLIPS.length]; seq.push(f || 'normal'); }
+  ok(seq.join(',') === 'MY,MX,MX MY,normal,MY', `cycle du bouton : ${seq.join(' > ')}`);
+  let flips = {};
+  const ig = new InGame({ state: () => ({ truck: polo }), flips: () => flips });
+  const a = ig.mirrored(); flips = { 'Volkswagen|Polo': '' }; const b = ig.mirrored(); flips = { 'Volkswagen|Polo': 'MX' };
+  ok(a === 'MY' && b === '' && ig.mirrored() === 'MX' && new InGame({ state: () => null }).mirrored() === '', 'InGame.mirrored() suit le choix retenu pour le véhicule en cours');
+}
 
 const mapdata = new MapData();
 mapdata.world = 'europe'; // sans setOverride : ne pas écrire data/map/state.json du serveur
