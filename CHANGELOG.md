@@ -3,6 +3,13 @@
 Les paquets de chaque version sont sur la page des
 [versions](https://github.com/cchopinpro-eu/roaddeck/releases) (empreinte SHA-256 publiée à côté).
 
+## 1.5.4
+
+### Auto-école : plus de limite de temps à l'examen
+
+- L'examen ne s'arrête plus au bout de 25 minutes (« Le temps de l'examen est écoulé ») : bouchons et attentes
+  ne l'interrompent jamais, il se termine à l'arrivée.
+
 ## 1.5.3
 
 ### Écran GPS en jeu à l'envers : réglable pour chaque véhicule

@@ -286,6 +286,11 @@ A.dismiss();
 
 // interruption
 const r3 = A.startExam(st(), t); if (!r3.ok) console.log('   ', r3.error);
+// bouchons : 2 h à l'arrêt ou presque, l'examen continue (aucune limite de temps)
+truck.v = 15; for (let k = 0; k < 5; k++) step();
+truck.v = 0;
+for (let k = 0; k < 24; k++) { t += 5 * 60 * 1000; step(); step(); }
+ok(r3.ok && A.s && A.s.started && A.phase === 'examen' && !A.s.parking && !said.some((x) => /temps de l.examen est écoulé/.test(x)), 'deux heures dans les bouchons : examen toujours en cours, pas de limite de temps');
 ok(r3.ok && A.stop(t).ok && results[results.length - 1].verdict === 'Interrompu' && (!guidance.active || guidance.dest.source !== 'autoecole'), 'examen interrompu : guidage arrêté, verdict « Interrompu »');
 const saved = JSON.parse(fs.readFileSync(tmp, 'utf8'));
 ok(saved.totals.exams === 3 && saved.totals.passed === 1 && saved.totals.lessons === 1 && saved.history.length === 4, `historique persisté : ${saved.totals.exams} examens, ${saved.totals.passed} réussi, ${saved.totals.lessons} leçon`);
